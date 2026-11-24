@@ -12,29 +12,46 @@ jobs:
   pc:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
       - name: Windows tests without graphics hardware
-        run: dotnet test pc/SideDeck.Tests -c Release --filter 'Category!=Gpu'
+        run: dotnet test pc/SideDeck.Tests -c Release --filter 'Category!=Gpu' --logger "trx;LogFileName=results.trx" --results-directory TestResults
+      # Логи Actions видны только после входа в GitHub, а «Annotations» — всем. Поэтому упавшие тесты
+      # выводим отдельными строками ::error — они появятся в Annotations со своим текстом ошибки.
+      - name: Show failed tests
+        if: failure()
+        shell: pwsh
+        run: |
+          function Esc([string]$s) { ($s -replace '%', '%25' -replace "`r", '%0D' -replace "`n", '%0A') }
+          Get-ChildItem TestResults -Recurse -Filter *.trx | ForEach-Object {
+            [xml]$trx = Get-Content -LiteralPath $_.FullName -Raw
+            foreach ($r in @($trx.TestRun.Results.UnitTestResult) | Where-Object { $_.outcome -eq 'Failed' }) {
+              $title = (Esc $r.testName) -replace ',', '%2C' -replace ':', '%3A'
+              $text = "$($r.Output.ErrorInfo.Message)`n$($r.Output.ErrorInfo.StackTrace)"
+              if ($text.Length -gt 3000) { $text = $text.Substring(0, 3000) }
+              Write-Output "::error title=$title::$(Esc $text)"
+            }
+          }
 
   android:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
       - name: Verify Gradle Wrapper
         run: echo '76805e32c009c0cf0dd5d206bddc9fb22ea42e84db904b764f3047de095493f3  android/gradle/wrapper/gradle-wrapper.jar' | sha256sum --check
+      # sdkmanager на образе ubuntu есть, но не в PATH — вызываем по полному пути; yes — согласие с лицензиями SDK.
       - name: Install the required Android SDK packages
-        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" > /dev/null
       - name: Build Android debug APK
         working-directory: android
         run: ./gradlew --no-daemon :app:assembleDebug
