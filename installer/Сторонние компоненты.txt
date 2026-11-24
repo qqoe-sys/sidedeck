@@ -1,0 +1,53 @@
+﻿Сторонние компоненты SideDeck {VERSION}
+
+Полные тексты лицензий лежат в этой же папке (имя файла — в скобках).
+
+Программа для Windows (SideDeck.exe и библиотеки рядом с ним):
+- .NET 10 (среда выполнения 10.0.8), ASP.NET Core, Windows Forms (Microsoft, .NET Foundation) — MIT License
+  (dotnet-MIT.txt). Уведомления о сторонних компонентах внутри .NET — dotnet-runtime-THIRD-PARTY-NOTICES.txt
+  и aspnetcore-THIRD-PARTY-NOTICES.txt (копии файлов из пакетов среды выполнения .NET 10.0.8).
+  aspnetcorev2_inprocess.dll рядом с exe — часть ASP.NET Core (тот же MIT).
+- LibreHardwareMonitorLib 0.9.6 — Mozilla Public License 2.0 (MPL-2.0.txt).
+  Исходный код: https://github.com/LibreHardwareMonitor/LibreHardwareMonitor
+  Его зависимости:
+  • HidSharp 2.6.4 (James F. Bellinger) — Apache License 2.0 (HidSharp-LICENSE.txt, Apache-2.0.txt);
+  • DiskInfoToolkit 1.1.2, RAMSPDToolkit-NDD 1.4.2, BlackSharp.Core 1.0.7 (Florian K.) — MPL 2.0 (MPL-2.0.txt);
+  • Mono.Posix.NETStandard 1.0.0 (MonoPosixHelper.dll, libMonoPosixHelper.dll рядом с exe) — MIT
+    (Mono.Posix.NETStandard-MIT.txt).
+  Исходный код MPL-компонентов доступен у авторов (ссылки в их пакетах NuGet); SideDeck их не изменяет.
+- Microsoft.Diagnostics.Tracing.TraceEvent 3.2.8 и Microsoft.Diagnostics.NETCore.Client (Microsoft) — MIT License
+  (TraceEvent-MIT.txt). Чтение событий Windows для счётчика FPS.
+  В папке amd64 рядом с exe — нативные библиотеки из пакета TraceEvent без изменений:
+  • KernelTraceControl.dll (Microsoft) — часть пакета TraceEvent;
+  • msdia140.dll — Microsoft DIA SDK (Debug Interface Access, чтение отладочных символов), распространяемый компонент
+    Microsoft (redistributable), который Microsoft сама кладёт в пакет TraceEvent. Условия — лицензия Visual Studio
+    на распространяемый код.
+- Vortice.Direct3D11, Vortice.DXGI, Vortice.MediaFoundation, Vortice.DirectX 3.8.3 и Vortice.Mathematics 2.1.0
+  (Amer Koleci) — MIT License (Vortice.Windows-MIT.txt). Обёртки Direct3D 11 и Media Foundation для своего захвата
+  экрана и H.264. Исходный код: https://github.com/amerkoleci/Vortice.Windows
+- NAudio.Wasapi и NAudio.Core 2.4.0 (Mark Heath) — MIT License (NAudio-MIT.txt). Захват звука Windows (WASAPI loopback)
+  для эквалайзера в режиме «Медиа». Исходный код: https://github.com/naudio/NAudio
+- SharpGen.Runtime и SharpGen.Runtime.COM 2.4.2-beta — MIT License (SharpGen.Runtime-MIT.txt, зависимость Vortice).
+  Исходный код: https://github.com/SharpGenTools/SharpGenTools
+- Android SDK Platform-Tools r37.0.3 (Google), папка platform-tools рядом с SideDeck.exe: adb.exe, AdbWinApi.dll, AdbWinUsbApi.dll —
+  без изменений, из официального архива https://dl.google.com/android/repository/platform-tools_r37.0.3-win.zip
+  (SHA-1 7fea85bc18d0480bc81d3603952d666f49496e5a). Запускается как отдельная программа.
+  adb и прослойка AdbWinApi/AdbWinUsbApi — часть Android Open Source Project, Apache License 2.0; в adb встроены
+  открытые библиотеки. Полный текст лицензий от Google — Android-platform-tools-NOTICE.txt (копия NOTICE.txt из архива,
+  он же лежит в папке platform-tools). Исходный код: https://android.googlesource.com/platform/packages/modules/adb
+  и https://android.googlesource.com/platform/development/+/refs/heads/main/host/windows/usb/
+  Остальные программы набора platform-tools (fastboot и др.) в комплект не входят.
+
+Приложение для Android (SideDeck-{VERSION}.apk; в установленной программе — android\SideDeck.apk):
+- Jetpack Compose, AndroidX, Material Icons (Google) — Apache License 2.0 (Apache-2.0.txt).
+- OkHttp 4.12 (Square) — Apache License 2.0 (Apache-2.0.txt).
+- Kotlin (JetBrains) — Apache License 2.0 (Apache-2.0.txt).
+- Шрифт Manrope — SIL Open Font License 1.1, текст в Manrope-OFL.txt.
+- androidx.palette:palette-ktx 1.0.0 (Google) — Apache License 2.0 (Apache-2.0.txt). Подбор цвета акцента по обложке.
+- Шрифт Orbitron (часы) — SIL Open Font License 1.1, текст в Orbitron-OFL.txt.
+
+Драйверы (папка drivers, ставятся по галочкам установщика или из меню трея) и сам установщик — см. файл
+«Драйверы и установщик.txt» в этой папке.
+
+Отдельно устанавливаются пользователем (в комплект не входят):
+- MSI Afterburner / RivaTuner Statistics Server — необязательно: запасной источник FPS без прав администратора.

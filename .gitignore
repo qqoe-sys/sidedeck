@@ -1,0 +1,47 @@
+# .NET
+bin/
+obj/
+*.user
+.vs/
+out/
+
+# Android / Gradle
+.gradle/
+build/
+local.properties
+*.keystore
+*.jks
+*.p12
+*.pfx
+keystore.properties
+.kotlin/
+.idea/
+*.iml
+
+
+# Local third-party tools and release binaries
+tools/
+release/
+*.apk
+*.aab
+*.exe
+*.dll
+*.msi
+*.zip
+
+# Local settings, transcripts and diagnostic output
+config.json
+config.broken.json
+*.log
+*.local.*
+*.bak
+*.bak.*
+.env
+.env.*
+*.pem
+*.key
+diagnostics/
+.claude/
+.codex/
+.superpowers/
+installer/personal-data.local.txt

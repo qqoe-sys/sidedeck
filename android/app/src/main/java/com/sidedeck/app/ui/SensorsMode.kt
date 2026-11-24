@@ -1,0 +1,211 @@
+package com.sidedeck.app.ui
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DeveloperBoard
+import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
+import com.sidedeck.app.Sensors
+import kotlinx.coroutines.delay
+
+/** Цвет по температуре: зелёный → жёлтый → оранжевый → красный. */
+fun tempColor(t: Float?) = when {
+    t == null || !t.isFinite() -> Color(0xFF94A3B8)
+    t < 60 -> Color(0xFF4ADE80)
+    t < 75 -> Color(0xFFFACC15)
+    t < 85 -> Color(0xFFFB923C)
+    else -> Color(0xFFF87171)
+}
+
+fun fmt(v: Float?, unit: String, digits: Int = 0) =
+    if (v == null || !v.isFinite()) "—" else "%.${digits}f".format(v) + unit
+
+@Composable
+fun SensorsMode(s: Sensors) {
+    val history = rememberLoadHistory(s)
+    val cpuTrace = remember(history) { history.map { it.cpu } }
+    val gpuTrace = remember(history) { history.map { it.gpu } }
+    BoxWithConstraints(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 70.dp, bottom = 16.dp)) {
+        val landscape = maxWidth > maxHeight
+        val cpu: @Composable (Modifier) -> Unit = { m ->
+            HwCard(m, "Процессор", "cpu", Icons.Rounded.Memory, s.cpuName, s.cpuTemp, s.cpuLoad, listOf(
+                "Частота" to fmt(s.cpuClock, " МГц"), "Мощность" to fmt(s.cpuPower, " Вт"),
+            ), cpuTrace, Color(0xFFF4B46C))
+        }
+        val gpu: @Composable (Modifier) -> Unit = { m ->
+            HwCard(m, "Видеокарта", "gpu", Icons.Rounded.DeveloperBoard, s.gpuName, s.gpuTemp, s.gpuLoad, listOf(
+                "Hot Spot" to fmt(s.gpuHotspot, " °C"), "Частота" to fmt(s.gpuClock, " МГц"),
+                "Мощность" to fmt(s.gpuPower, " Вт"),
+                "Видеопамять" to if (s.vramUsed != null && s.vramTotal != null) "%.1f / %.0f ГБ".format(s.vramUsed / 1024, s.vramTotal / 1024) else fmt(s.vramUsed?.div(1024), " ГБ", 1),
+            ), gpuTrace, Color(0xFF8CB8F8))
+        }
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (landscape) Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                cpu(Modifier.weight(1f).fillMaxHeight()); gpu(Modifier.weight(1f).fillMaxHeight())
+            } else Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                cpu(Modifier.weight(1f).fillMaxWidth()); gpu(Modifier.weight(1f).fillMaxWidth())
+            }
+            RamBar(s.ramUsed, s.ramTotal)
+        }
+    }
+}
+
+/** Полоса ОЗУ во всю ширину: занято / всего. */
+@Composable
+private fun RamBar(used: Float?, total: Float?) {
+    val frac by animateFloatAsState(if (used != null && total != null && used.isFinite() && total.isFinite() && total > 0) (used / total).coerceIn(0f, 1f) else 0f, label = "ram")
+    Row(Modifier.fillMaxWidth().glass(CircleShape).padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        AppIcon("ram", Icons.Rounded.Storage, 20.dp, Glass.TextDim)
+        Text("ОЗУ", color = Glass.TextDim, fontSize = 14.sp, modifier = Modifier.padding(start = 8.dp, end = 12.dp))
+        Canvas(Modifier.weight(1f).height(8.dp)) {
+            drawRoundRect(Color.White.copy(0.12f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2))
+            drawRoundRect(
+                Brush.horizontalGradient(listOf(Color(0xFF818CF8), Color(0xFFF472B6))),
+                size = size.copy(width = size.width * frac), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2),
+            )
+        }
+        Text(
+            if (used != null && total != null) "%.1f / %.0f ГБ".format(used, total) else "—",
+            color = Glass.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 12.dp),
+        )
+    }
+}
+
+private const val LOAD_HISTORY_SIZE = 32
+private data class LoadPoint(val cpu: Float?, val gpu: Float?)
+
+@Composable
+private fun rememberLoadHistory(sensors: Sensors): List<LoadPoint> {
+    val latest by rememberUpdatedState(LoadPoint(sensors.cpuLoad, sensors.gpuLoad))
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val active = lifecycle.isAtLeast(Lifecycle.State.STARTED)
+    var history by remember { mutableStateOf(emptyList<LoadPoint>()) }
+
+    LaunchedEffect(active) {
+        if (!active) return@LaunchedEffect
+        if (history.isNotEmpty()) history = (history + LoadPoint(null, null)).takeLast(LOAD_HISTORY_SIZE)
+        while (true) {
+            history = (history + latest).takeLast(LOAD_HISTORY_SIZE)
+            delay(1_000)
+        }
+    }
+    return history
+}
+
+@Composable
+private fun HwCard(
+    modifier: Modifier, title: String, icon: String, vector: ImageVector, name: String?,
+    temp: Float?, load: Float?, rows: List<Pair<String, String>>, trace: List<Float?>, traceColor: Color,
+) {
+    val temperature = temp?.takeIf { it.isFinite() }
+    val color = animateColorAsState(tempColor(temperature), tween(450), label = "temperatureColor")
+    val fill = animateFloatAsState(((temperature ?: 0f) / 100f).coerceIn(0f, 1f), tween(450), label = "temperatureFill")
+
+    BoxWithConstraints(modifier.glass().padding(horizontal = 14.dp, vertical = 12.dp)) {
+        val compact = maxHeight < 115.dp
+        val smallDigits = compact || maxWidth < 320.dp
+        val showGraph = maxHeight >= 83.dp
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            Column(
+                Modifier.weight(0.43f).padding(end = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 6.dp),
+            ) {
+                Text(
+                    fmt(temperature, "°"), color = Glass.Text, fontFamily = Manrope,
+                    fontSize = if (smallDigits) 38.sp else 48.sp,
+                    lineHeight = if (smallDigits) 40.sp else 50.sp,
+                    fontWeight = FontWeight.Light, maxLines = 1, softWrap = false,
+                )
+                Canvas(Modifier.fillMaxWidth().height(3.dp)) {
+                    val radius = CornerRadius(size.height / 2f)
+                    drawRoundRect(Color.White.copy(alpha = 0.12f), cornerRadius = radius)
+                    drawRoundRect(color.value, size = size.copy(width = size.width * fill.value), cornerRadius = radius)
+                }
+                Text("Нагрузка " + fmt(load, "%"), color = Glass.TextDim, fontSize = 12.sp, maxLines = 1)
+                if (showGraph) LoadTrace(trace, traceColor, Modifier.fillMaxWidth().height(if (compact) 16.dp else 27.dp))
+            }
+            Column(Modifier.weight(0.57f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AppIcon(icon, vector, 18.dp, traceColor)
+                    Text(
+                        title, color = Glass.Text, fontSize = if (compact) 15.sp else 17.sp,
+                        fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 6.dp),
+                    )
+                }
+                if (!name.isNullOrBlank()) Text(
+                    name, color = Glass.TextDim, fontSize = 11.sp, lineHeight = 13.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(5.dp))
+                rows.forEach { (label, value) ->
+                    Row(Modifier.fillMaxWidth()) {
+                        Text(
+                            label, color = Glass.TextDim, fontSize = 12.sp, lineHeight = 15.sp,
+                            modifier = Modifier.weight(1f).padding(end = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(value, color = Glass.Text, fontSize = 12.sp, lineHeight = 15.sp, maxLines = 1, softWrap = false)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LoadTrace(samples: List<Float?>, color: Color, modifier: Modifier) {
+    Box(modifier.drawWithCache {
+        val line = Path()
+        val inset = 2.dp.toPx()
+        val graphWidth = (size.width - inset * 2).coerceAtLeast(0f)
+        val graphHeight = (size.height - inset * 2).coerceAtLeast(0f)
+        val step = graphWidth / (LOAD_HISTORY_SIZE - 1)
+        var previousValid = false
+        var lastPoint: Offset? = null
+        samples.forEachIndexed { index, sample ->
+            if (sample == null || !sample.isFinite()) {
+                previousValid = false
+                lastPoint = null
+            } else {
+                val point = Offset(
+                    inset + (LOAD_HISTORY_SIZE - samples.size + index) * step,
+                    inset + graphHeight * (1f - sample.coerceIn(0f, 100f) / 100f),
+                )
+                if (previousValid) line.lineTo(point.x, point.y) else line.moveTo(point.x, point.y)
+                previousValid = true
+                lastPoint = point
+            }
+        }
+        val stroke = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round)
+        onDrawBehind {
+            drawLine(color.copy(alpha = 0.22f), Offset(inset, size.height - inset), Offset(size.width - inset, size.height - inset))
+            drawPath(line, color, style = stroke)
+            lastPoint?.let { drawCircle(color, radius = inset, center = it) }
+        }
+    })
+}

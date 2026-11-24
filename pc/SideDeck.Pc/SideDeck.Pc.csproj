@@ -1,0 +1,58 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- WinExe = без окна консоли; windows10.0.22621 даёт доступ к WinRT (медиа Windows) -->
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.22621.0</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>SideDeck</AssemblyName>
+    <RootNamespace>SideDeck.Pc</RootNamespace>
+    <Version>0.9.6</Version>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Иконка exe (Проводник, «Пуск», панель задач). Рисует scripts/make-icons.py -->
+    <ApplicationIcon>Assets\SideDeck.ico</ApplicationIcon>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Kestrel (веб-сервер ASP.NET Core) для WebSocket -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
+    <!-- Чтение событий Windows (ETW) — для счётчика FPS без MSI Afterburner -->
+    <PackageReference Include="Microsoft.Diagnostics.Tracing.TraceEvent" Version="3.2.8" />
+    <!-- Захват звука Windows (WASAPI loopback) для эквалайзера. Лицензия MIT -->
+    <PackageReference Include="NAudio.Wasapi" Version="2.4.0" />
+    <!-- Свой захват экрана и H.264 (вместо ffmpeg): Direct3D11, DXGI, Media Foundation. Лицензия MIT -->
+    <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />
+    <PackageReference Include="Vortice.DXGI" Version="3.8.3" />
+    <PackageReference Include="Vortice.MediaFoundation" Version="3.8.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="SideDeck.Tests" />
+    <!-- Та же иконка внутри сборки — для значка в трее (Tray в Program.cs), там нужен точный размер 16/20/24 px -->
+    <EmbeddedResource Include="Assets\SideDeck.ico" LogicalName="SideDeck.ico" />
+  </ItemGroup>
+
+  <!-- Свой adb (Android SDK Platform-Tools): лежит в tools\platform-tools (скачивается отдельно, в git не входит).
+       При сборке и публикации копируется в <папка exe>\platform-tools — там его ищет AdbWatcher.FindAdb. -->
+  <ItemGroup Condition="Exists('..\..\tools\platform-tools\adb.exe')">
+    <None Include="..\..\tools\platform-tools\adb.exe;..\..\tools\platform-tools\AdbWinApi.dll;..\..\tools\platform-tools\AdbWinUsbApi.dll;..\..\tools\platform-tools\NOTICE.txt" Link="platform-tools\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" /><!-- иначе IncludeNativeLibrariesForSelfExtract спрячет exe/dll внутрь SideDeck.exe -->
+  </ItemGroup>
+
+  <!-- Драйвер виртуального монитора VDD (Virtual Display Driver 25.7.23, MikeTheTech, MIT): лежит в tools\vdd
+       (скачивается отдельно, в git не входит). Копируем только сам драйвер (inf, dll, cat) в <папка exe>\drivers\vdd —
+       оттуда его ставит команда установки vdd-install. Их vdd_settings.xml НЕ берём: свой файл пишет VddSettingsFile. -->
+  <ItemGroup Condition="Exists('..\..\tools\vdd\VirtualDisplayDriver\MttVDD.inf')">
+    <None Include="..\..\tools\vdd\VirtualDisplayDriver\MttVDD.inf;..\..\tools\vdd\VirtualDisplayDriver\MttVDD.dll;..\..\tools\vdd\VirtualDisplayDriver\mttvdd.cat" Link="drivers\vdd\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" /><!-- драйвер должен лежать отдельными файлами, не внутри SideDeck.exe -->
+  </ItemGroup>
+
+  <!-- Официальный установщик драйвера датчиков PawnIO 2.2.0 (namazso, подпись проверена): tools\pawnio — рядом с exe в
+       drivers\pawnio, откуда его запускает командой установки pawnio-install. Отдельным файлом, не внутри SideDeck.exe. -->
+  <ItemGroup Condition="Exists('..\..\tools\pawnio\PawnIO_setup.exe')">
+    <None Include="..\..\tools\pawnio\PawnIO_setup.exe" Link="drivers\pawnio\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,31 @@
+﻿Драйверы и установщик SideDeck
+
+Драйверы лежат в папке drivers рядом с SideDeck.exe. Они не изменены: файлы взяты из официальных выпусков авторов.
+Ставятся по галочкам установщика или из меню значка SideDeck («Установить драйвер монитора» / «Установить драйвер датчиков»).
+
+1. Virtual Display Driver 25.7.23 (драйвер виртуального монитора для режима «Второй экран»)
+   Файлы: drivers\vdd\MttVDD.inf, MttVDD.dll, mttvdd.cat (версия драйвера 11.30.4.434) — из архива
+   VirtualDisplayDriver-x86.Driver.Only.zip (SHA-256 e24210692b442b39af763536330ce78b423f19342b7a7792c26de3944e418b3a),
+   подпись SignPath Foundation.
+   Авторы: проект Virtual Display Driver (MikeTheTech и участники).
+   Лицензия: MIT — полный текст в файле VDD-MIT.txt.
+   Исходный код: https://github.com/VirtualDrivers/Virtual-Display-Driver
+   Файл настроек vdd_settings.xml из архива в комплект не входит: SideDeck пишет свой (только если файла ещё нет).
+
+2. PawnIO 2.2.0 (драйвер датчиков: температура процессора)
+   Файл: drivers\pawnio\PawnIO_setup.exe — официальный установщик без изменений
+   (SHA-256 1f519a22e47187f70a1379a48ca604981c4fcf694f4e65b734aaa74a9fba3032, подпись namazso.eu).
+   Автор: namazso.
+   Лицензия драйвера PawnIO: GNU General Public License версии 2 или более поздней (GPL-2.0-or-later) с исключением
+   автора — полный текст GPL-2.0 в файле PawnIO-GPL-2.0.txt, точные условия и исключение — в репозитории автора.
+   Исходный код: https://github.com/namazso/PawnIO (сайт: https://pawnio.eu).
+   Лицензия самой программы-установщика PawnIO_setup.exe автором не указана.
+   SideDeck с драйвером не связан: он запускает этот установщик как отдельную программу. При удалении SideDeck
+   драйвер PawnIO НЕ удаляется — им пользуются и другие программы (LibreHardwareMonitor, FanControl и др.);
+   удалить его можно в «Программах и компонентах» (PawnIO).
+
+3. Установщик
+   Установщик создан с помощью Inno Setup — https://jrsoftware.org
+   (Copyright (C) 1997-2026 Jordan Russell, Portions Copyright (C) 2000-2026 Martijn Laan).
+   Лицензия Inno Setup действует отдельно от MIT-лицензии SideDeck.
+   Условия коммерческого использования: https://jrsoftware.org/isorder.php

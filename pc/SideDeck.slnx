@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="SideDeck.Pc/SideDeck.Pc.csproj" />
+  <Project Path="SideDeck.Tests/SideDeck.Tests.csproj" />
+</Solution>

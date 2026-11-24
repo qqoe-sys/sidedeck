@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.bat text eol=crlf
+*.jar binary
+*.png binary
+*.ttf binary
+android/licenses/*.txt -text whitespace=-blank-at-eol,-blank-at-eof
+installer/Лицензии/*.txt -text whitespace=-blank-at-eol,-blank-at-eof

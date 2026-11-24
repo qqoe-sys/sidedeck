@@ -1,0 +1,171 @@
+package com.sidedeck.app
+
+import android.app.Application
+import android.content.Context
+import android.content.pm.ActivityInfo
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.*
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.sidedeck.app.ui.SideDeckApp
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import java.io.File
+
+/** Живёт дольше экрана (переживает поворот), держит связь с ПК и настройки. */
+class MainViewModel(app: Application) : AndroidViewModel(app) {
+    val conn = Connection(app, viewModelScope).also { it.start() }
+    private val prefs = app.getSharedPreferences("sidedeck", Context.MODE_PRIVATE)
+    private val bgFile = File(app.filesDir, "background.jpg")
+
+    private val bgLock = Mutex()
+    val background = MutableStateFlow<Bitmap?>(null)
+    val orientation = MutableStateFlow(prefs.getString("orientation", "auto") ?: "auto")
+
+    init { viewModelScope.launch(Dispatchers.IO) { bgLock.withLock { background.value = loadBg(bgFile) } } }
+
+    fun setOrientation(o: String) { orientation.value = o; prefs.edit().putString("orientation", o).apply() }
+
+    /** Откуда фон: "windows" — обои рабочего стола ПК (по умолчанию), "custom" — своя картинка, "gradient". */
+    val bgMode = MutableStateFlow(prefs.getString("bgMode", "windows") ?: "windows")
+    fun setBgMode(m: String) { bgMode.value = m; prefs.edit().putString("bgMode", m).apply() }
+
+    /** Скорость курсора тачпада — запоминаем между запусками. */
+    val touchSpeed = MutableStateFlow(prefs.getFloat("touchSpeed", 1.6f))
+    fun setTouchSpeed(v: Float) { touchSpeed.value = v; prefs.edit().putFloat("touchSpeed", v).apply() }
+
+    // ---------- Настройки экранов (шестерёнка в углу режима) — все по умолчанию включены ----------
+    /** Флаг из prefs: читаем при запуске, по умолчанию true. */
+    private fun flag(key: String, default: Boolean = true) = MutableStateFlow(prefs.getBoolean(key, default))
+    /** Меняем флаг и сразу сохраняем, чтобы выбор пережил перезапуск. */
+    private fun save(flow: MutableStateFlow<Boolean>, key: String, v: Boolean) {
+        flow.value = v; prefs.edit().putBoolean(key, v).apply()
+    }
+
+    /** Медиа: «Свечение под басы» — обложка светится в такт басам. */
+    val autoMedia = flag("media.autoSwitch")
+    fun setAutoMedia(v: Boolean) = save(autoMedia, "media.autoSwitch", v)
+    val mediaBassGlow = flag("media.bassGlow")
+    fun setMediaBassGlow(v: Boolean) = save(mediaBassGlow, "media.bassGlow", v)
+    /** Медиа: «Пульсация рамки» — рамка обложки чуть «дышит» под басы. */
+    val mediaBassPulse = flag("media.bassPulse")
+    fun setMediaBassPulse(v: Boolean) = save(mediaBassPulse, "media.bassPulse", v)
+    /** Часы: «Секунды». */
+    val clockSeconds = flag("clock.seconds")
+    fun setClockSeconds(v: Boolean) = save(clockSeconds, "clock.seconds", v)
+    /** Часы: «24-часовой формат». */
+    val clockH24 = flag("clock.h24")
+    fun setClockH24(v: Boolean) = save(clockH24, "clock.h24", v)
+    /** Часы: «Покачивание». */
+    val clockSway = flag("clock.sway")
+    fun setClockSway(v: Boolean) = save(clockSway, "clock.sway", v)
+    /** Часы: «Пылинки». */
+    val clockDust = flag("clock.dust")
+    fun setClockDust(v: Boolean) = save(clockDust, "clock.dust", v)
+    val clockAmbient = flag("clock.ambient", false)
+    fun setClockAmbient(v: Boolean) = save(clockAmbient, "clock.ambient", v)
+
+    /** Копируем картинку к себе: не нужны вечные права на галерею, и фон переживёт удаление оригинала. */
+    fun setBackground(uri: Uri?) = viewModelScope.launch(Dispatchers.IO) {
+        bgLock.withLock {
+            if (uri == null) {
+                if (!bgFile.exists() || bgFile.delete()) {
+                    background.value = null
+                    setBgMode("windows")
+                }
+                return@withLock
+            }
+            var temp: File? = null
+            try {
+                val file = File.createTempFile("background-", ".tmp", bgFile.parentFile)
+                temp = file
+                val resolver = getApplication<Application>().contentResolver
+                resolver.openInputStream(uri)?.use { input ->
+                    file.outputStream().use { output ->
+                        input.copyTo(output)
+                        output.fd.sync()
+                    }
+                } ?: return@withLock
+                val bitmap = loadBg(file) ?: return@withLock
+                ensureActive()
+                android.system.Os.rename(file.path, bgFile.path)
+                background.value = bitmap
+                setBgMode("custom")
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                android.util.Log.w("SideDeck", "Не удалось заменить фон", e)
+            } finally {
+                temp?.delete()
+            }
+        }
+    }
+
+    /** Декодируем с уменьшением до ~1600 px: полноразмерное фото съело бы память старого телефона. */
+    private fun loadBg(file: File): Bitmap? {
+        if (!file.exists()) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, bounds)
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 1600) sample *= 2
+        return BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
+    }
+}
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // Показываться поверх экрана блокировки и включать экран, когда ПК открыл нас по adb.
+        if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true) }
+        hideSystemBars()
+
+        setContent {
+            val vm: MainViewModel = viewModel()
+            val state by vm.conn.state.collectAsStateWithLifecycle()
+            val orientation by vm.orientation.collectAsStateWithLifecycle()
+
+            // Пока ПК на связи — экран не гаснет. Связь пропала (ПК выключен) — гаснет по таймауту системы.
+            LaunchedEffect(state.link) {
+                if (state.link == LinkState.Connected) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+            LaunchedEffect(orientation) {
+                requestedOrientation = when (orientation) {
+                    "portrait" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                    "landscape" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    else -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+                }
+            }
+            SideDeckApp(vm, state)
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemBars()
+    }
+
+    /** Полноэкранный режим: панели Android прячутся, вызываются свайпом от края. */
+    private fun hideSystemBars() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+    }
+}
