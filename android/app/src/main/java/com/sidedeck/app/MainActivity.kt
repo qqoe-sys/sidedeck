@@ -64,6 +64,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Медиа: «Живой фон» — переливающийся «шёлк» в цветах обложки вместо размытой картинки. */
     val mediaSilk = flag("media.silk")
     fun setMediaSilk(v: Boolean) = save(mediaSilk, "media.silk", v)
+    /** Медиа: «Винил» — пластинка за обложкой, вращается, пока играет музыка. */
+    val mediaVinyl = flag("media.vinyl")
+    fun setMediaVinyl(v: Boolean) = save(mediaVinyl, "media.vinyl", v)
     val mediaBassGlow = flag("media.bassGlow")
     fun setMediaBassGlow(v: Boolean) = save(mediaBassGlow, "media.bassGlow", v)
     /** Медиа: «Пульсация рамки» — рамка обложки чуть «дышит» под басы. */

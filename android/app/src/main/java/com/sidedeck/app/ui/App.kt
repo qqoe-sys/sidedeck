@@ -245,11 +245,13 @@ private fun ClockMediaMode(media: Boolean, vm: MainViewModel, state: UiState, co
     val glow by vm.mediaBassGlow.collectAsStateWithLifecycle()
     val pulse by vm.mediaBassPulse.collectAsStateWithLifecycle()
     val silk by vm.mediaSilk.collectAsStateWithLifecycle()
+    val vinyl by vm.mediaVinyl.collectAsStateWithLifecycle()
 
     val hideState = rememberAutoHide()
     ModeFrame(onBack, autoHideState = hideState, settings = {
         if (media) {
             SettingSwitch("Живой фон", silk, vm::setMediaSilk)
+            SettingSwitch("Винил", vinyl, vm::setMediaVinyl)
             SettingSwitch("Свечение под басы", glow, vm::setMediaBassGlow)
             SettingSwitch("Пульсация рамки", pulse, vm::setMediaBassPulse)
         } else {
