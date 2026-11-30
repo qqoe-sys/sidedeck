@@ -247,6 +247,10 @@ private fun ClockMediaMode(media: Boolean, vm: MainViewModel, state: UiState, co
     val silk by vm.mediaSilk.collectAsStateWithLifecycle()
     val vinyl by vm.mediaVinyl.collectAsStateWithLifecycle()
 
+    // Страница листалки «Медиа» (0 — плеер, 1 — анализатор). Вне «Медиа» всегда 0.
+    var page by remember { mutableIntStateOf(0) }
+    LaunchedEffect(media) { if (!media) page = 0 }
+
     val hideState = rememberAutoHide()
     ModeFrame(onBack, autoHideState = hideState, settings = {
         if (media) {
@@ -263,13 +267,13 @@ private fun ClockMediaMode(media: Boolean, vm: MainViewModel, state: UiState, co
         }
     }) {
         ClockMode(
-            seconds, h24, sway, dust, docked = media, ambientEnabled = ambient, touchActivity = hideState.activity,
+            seconds, h24, sway, dust, docked = media, dockHidden = media && page == 1, ambientEnabled = ambient, touchActivity = hideState.activity,
         ) {
             AnimatedVisibility(
                 visible = media,
                 enter = fadeIn(tween(320, delayMillis = 140)) + scaleIn(tween(420, delayMillis = 100), initialScale = 0.98f),
                 exit = fadeOut(tween(180)),
-            ) { MediaMode(state, vm.conn, cover, glow, pulse, vinyl) }
+            ) { MediaMode(state, vm.conn, cover, glow, pulse, vinyl) { page = it } }
         }
     }
 }

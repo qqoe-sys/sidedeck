@@ -21,6 +21,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -69,9 +71,52 @@ import kotlinx.coroutines.flow.first
  * vinyl — показывать виниловую пластинку за обложкой (переключатель «Винил» в шестерёнке).
  */
 @Composable
-fun MediaMode(state: UiState, conn: Connection, cover: Cover?, bassGlow: Boolean, bassPulse: Boolean, vinyl: Boolean) {
+fun MediaMode(
+    state: UiState, conn: Connection, cover: Cover?, bassGlow: Boolean, bassPulse: Boolean, vinyl: Boolean,
+    onPage: (Int) -> Unit,
+) {
     MediaOnEffect(state.link, conn) // спектр с ПК идёт, только пока этот экран открыт (на любой его странице)
-    PlayerPage(state, conn, cover, bassGlow, bassPulse, vinyl)
+    // Листалка из двух страниц: 0 — «Плеер», 1 — «Анализатор» (пока заглушка). Состояние не сохраняется:
+    // при каждом открытии «Медиа» начинаем с плеера.
+    val pager = rememberPagerState { 2 }
+    val onPageNow by rememberUpdatedState(onPage)
+    LaunchedEffect(pager) { snapshotFlow { pager.currentPage }.collect { onPageNow(it) } }
+    Box(Modifier.fillMaxSize()) {
+        HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
+            if (page == 0) PlayerPage(state, conn, cover, bassGlow, bassPulse, vinyl) else AnalyzerStubPage()
+        }
+        // Точки страниц: снизу по центру, в промежутке под карточкой (у неё внешний отступ снизу 12–16 dp),
+        // поэтому ползунок громкости они не закрывают.
+        Row(
+            Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val accent by animateColorAsState(cover?.accent ?: DefaultAccent, tween(600), label = "dotAccent")
+            repeat(2) { i ->
+                val active = pager.currentPage == i
+                Box(Modifier.size(if (active) 8.dp else 6.dp).background(if (active) accent else Glass.TextFaint, CircleShape))
+            }
+        }
+    }
+}
+
+/** Страница «Анализатор» — пока заглушка: стеклянная карточка во весь экран с подписью. */
+@Composable
+private fun AnalyzerStubPage() {
+    // Те же внешние отступы, что у карточки плеера: слева/сверху место под кнопки и часы.
+    BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout)) {
+        val landscape = maxWidth > maxHeight
+        val pad = if (landscape) Modifier.padding(start = 66.dp, end = 20.dp, top = 46.dp, bottom = 12.dp)
+        else Modifier.padding(start = 16.dp, end = 16.dp, top = 66.dp, bottom = 16.dp)
+        Box(Modifier.fillMaxSize().then(pad).glass(RoundedCornerShape(28.dp), fill = Color.White.copy(alpha = 0.08f)),
+            contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Анализатор", color = Glass.Text, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+                Text("Появится в следующем обновлении", color = Glass.TextDim, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+            }
+        }
+    }
 }
 
 // Винил за обложкой: диаметр — 90% стороны обложки, выглядывает справа на 32% своего диаметра.
