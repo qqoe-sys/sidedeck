@@ -61,6 +61,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Медиа: «Свечение под басы» — обложка светится в такт басам. */
     val autoMedia = flag("media.autoSwitch")
     fun setAutoMedia(v: Boolean) = save(autoMedia, "media.autoSwitch", v)
+    /** Медиа: «Живой фон» — переливающийся «шёлк» в цветах обложки вместо размытой картинки. */
+    val mediaSilk = flag("media.silk")
+    fun setMediaSilk(v: Boolean) = save(mediaSilk, "media.silk", v)
     val mediaBassGlow = flag("media.bassGlow")
     fun setMediaBassGlow(v: Boolean) = save(mediaBassGlow, "media.bassGlow", v)
     /** Медиа: «Пульсация рамки» — рамка обложки чуть «дышит» под басы. */

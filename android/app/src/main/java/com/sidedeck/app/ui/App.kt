@@ -113,6 +113,7 @@ fun SideDeckApp(vm: MainViewModel, state: UiState) {
         val bg = when (bgMode) { "windows" -> wallpaper; "custom" -> custom; else -> null }
         // Обложка трека: раскодируется и красится (акцент, копия для фона) в фоне, один раз на новую картинку.
         val cover = rememberCover(state.media.art, state.media.artKey)
+        val mediaSilk by vm.mediaSilk.collectAsStateWithLifecycle()
         val tileBounds = remember { mutableMapOf<Mode, ModeTileOrigin>() }
         var rootPosition by remember { mutableStateOf(Offset.Zero) }
         var viewport by remember { mutableStateOf(IntSize.Zero) }
@@ -124,10 +125,10 @@ fun SideDeckApp(vm: MainViewModel, state: UiState) {
         Box(Modifier.fillMaxSize().onSizeChanged { viewport = it }.onGloballyPositioned { rootPosition = it.positionInRoot() }) {
             // Обои ПК — всегда размыты (как стекло поверх рабочего стола). Своя картинка на часах — чёткая.
             // Второй экран сам закрывает фон видео — там фон не рисуем вовсе.
-            // На «Медиа» фон — размытая обложка; переход между фонами — плавный.
+            // На «Медиа» фон — живой «шёлк» в цветах обложки или размытая обложка; переход между фонами — плавный.
             if (mode != Mode.Screen) Crossfade(mode == Mode.Media && connected, animationSpec = tween(600), label = "backdrop") { media ->
                 val normal = @Composable { Backdrop(bg, blurred = bgMode == "windows" || mode != Mode.Clock) }
-                if (media) MediaBackdrop(cover, normal) else normal()
+                if (media) MediaBackdrop(cover, silk = mediaSilk, playing = state.media.playing, fallback = normal) else normal()
             }
             when {
                 offlineSettings -> ModeFrame({ offlineSettings = false }, autoHide = false) { SettingsMode(vm) }
@@ -243,10 +244,12 @@ private fun ClockMediaMode(media: Boolean, vm: MainViewModel, state: UiState, co
     val ambient by vm.clockAmbient.collectAsStateWithLifecycle()
     val glow by vm.mediaBassGlow.collectAsStateWithLifecycle()
     val pulse by vm.mediaBassPulse.collectAsStateWithLifecycle()
+    val silk by vm.mediaSilk.collectAsStateWithLifecycle()
 
     val hideState = rememberAutoHide()
     ModeFrame(onBack, autoHideState = hideState, settings = {
         if (media) {
+            SettingSwitch("Живой фон", silk, vm::setMediaSilk)
             SettingSwitch("Свечение под басы", glow, vm::setMediaBassGlow)
             SettingSwitch("Пульсация рамки", pulse, vm::setMediaBassPulse)
         } else {
