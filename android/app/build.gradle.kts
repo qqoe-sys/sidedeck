@@ -77,6 +77,8 @@ dependencies {
     // Акцентный цвет из обложки (Apache 2.0)
     implementation("androidx.palette:palette-ktx:1.0.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
+    // JVM-тесты чистой логики (без эмулятора)
+    testImplementation("junit:junit:4.13.2")
 }
 
 // Проверка перед релизом: как только в графе задач :app есть релизная сборка/подпись (assemble/bundle/
