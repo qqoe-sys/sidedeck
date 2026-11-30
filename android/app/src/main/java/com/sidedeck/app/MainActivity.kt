@@ -132,6 +132,15 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // Показываться поверх экрана блокировки и включать экран, когда ПК открыл нас по adb.
         if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true) }
+        // Рисовать и в области выреза камеры: без этого Android оставляет чёрную полосу
+        // по короткому краю (в горизонтальном положении — сбоку), где стоит фронталка.
+        if (Build.VERSION.SDK_INT >= 28) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30)
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
         hideSystemBars()
 
         setContent {
