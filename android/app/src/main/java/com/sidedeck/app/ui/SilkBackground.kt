@@ -108,6 +108,8 @@ private class SilkRenderer(initial: IntArray) : TextureView.SurfaceTextureListen
     // ---- главный поток ----
     var onFailed: () -> Unit = {}
     private var released = false
+    private var viewW = 0; private var viewH = 0 // размер TextureView — для половинного буфера
+    private var recheckHalf = false               // вернулись на экран: проверить размер буфера после пересоздания слоя
     private var lastPlaying: Boolean? = null
     private var lastColors = initial
 
@@ -119,7 +121,7 @@ private class SilkRenderer(initial: IntArray) : TextureView.SurfaceTextureListen
     private var surface: EGLSurface = EGL14.EGL_NO_SURFACE
     private var visible = false
     private var playing = false
-    private var needsFirstFrame = false // новая (пустая) поверхность или новый размер — нужен кадр даже на паузе
+    private var needsFirstFrame = false // новая поверхность, новый размер или возврат на экран — нужен кадр даже на паузе
     private var fading = false
     private var fadeStartNs = -1L
     private var frameScheduled = false
@@ -144,7 +146,18 @@ private class SilkRenderer(initial: IntArray) : TextureView.SurfaceTextureListen
     }
 
     // ---------- вызовы с главного потока ----------
-    fun setVisible(v: Boolean) { gl.post { visible = v; kick() } }
+    /**
+     * Видно ли приложение (STARTED). Важно: при сворачивании Android уничтожает только СЛОЙ TextureView
+     * (destroyHardwareResources), а SurfaceTexture и наша EGL-поверхность остаются — onSurfaceTextureDestroyed
+     * при этом НЕ приходит. При возврате TextureView создаёт слой заново, сам ставит буферу ПОЛНЫЙ размер
+     * (getTextureLayer → setDefaultBufferSize(ширина, высота)) и onSurfaceTextureAvailable не зовёт. Поэтому:
+     * - новый слой пуст — просим один кадр даже на паузе (needsFirstFrame);
+     * - половинный размер восстанавливаем в onSurfaceTextureUpdated (флаг recheckHalf).
+     */
+    fun setVisible(v: Boolean) {
+        if (v) recheckHalf = true
+        gl.post { visible = v; if (v) needsFirstFrame = true; kick() }
+    }
     fun setPlaying(p: Boolean) {
         if (p == lastPlaying) return
         lastPlaying = p
@@ -158,17 +171,20 @@ private class SilkRenderer(initial: IntArray) : TextureView.SurfaceTextureListen
     }
 
     override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
+        viewW = width; viewH = height
         halfSize(st, width, height)
         gl.post { attachSurface(st) }
     }
     override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {
+        viewW = width; viewH = height
         halfSize(st, width, height)
         gl.post { needsFirstFrame = true; kick() }
     }
     /** Буфер вдвое меньше экрана: шёлк мягкий и так, компоновщик растянет бесплатно, а пикселей вчетверо меньше. */
     private fun halfSize(st: SurfaceTexture, w: Int, h: Int) = st.setDefaultBufferSize((w / 2).coerceAtLeast(1), (h / 2).coerceAtLeast(1))
     /**
-     * Поверхность уходит (свернули приложение, фон убрали). Ждём, пока поток рисования отпустит её, и только
+     * Поверхность уходит — TextureView открепляют от окна (фон убрали с экрана, закрыли приложение;
+     * при простом сворачивании этого НЕ происходит, см. setVisible). Ждём, пока поток рисования отпустит её, и только
      * потом возвращаем true («можно освобождать»): иначе поток мог бы рисовать в уже уничтоженный буфер.
      */
     override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
@@ -177,7 +193,17 @@ private class SilkRenderer(initial: IntArray) : TextureView.SurfaceTextureListen
         else gone.await(500, TimeUnit.MILLISECONDS) // поток уже закрывается — ждём, пока он закроет EGL
         return true
     }
-    override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
+    /**
+     * Компоновщик забрал наш кадр (главный поток, внутри TextureView.draw — уже ПОСЛЕ пересоздания слоя).
+     * Первый кадр после возврата на экран мог быть полноразмерным: возвращаем половинный буфер и просим ещё
+     * один кадр — уже в нём. Дальше флаг снят, на каждом кадре здесь ничего не делается.
+     */
+    override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
+        if (!recheckHalf || viewW == 0) return
+        recheckHalf = false
+        halfSize(st, viewW, viewH)
+        gl.post { needsFirstFrame = true; kick() } // одна задача на возврат — не в цикле кадров
+    }
 
     override fun onRemembered() = Unit
     override fun onForgotten() = release()
@@ -219,7 +245,7 @@ private class SilkRenderer(initial: IntArray) : TextureView.SurfaceTextureListen
         kick()
     }
 
-    /** Отпустить EGL-поверхность (контекст держим — новая поверхность придёт, когда приложение вернут). */
+    /** Отпустить EGL-поверхность (контекст держим — новая придёт, если TextureView снова прикрепят к окну). */
     private fun detachSurface() {
         choreographer.removeFrameCallback(this)
         frameScheduled = false
