@@ -269,7 +269,7 @@ private fun ClockMediaMode(media: Boolean, vm: MainViewModel, state: UiState, co
                 visible = media,
                 enter = fadeIn(tween(320, delayMillis = 140)) + scaleIn(tween(420, delayMillis = 100), initialScale = 0.98f),
                 exit = fadeOut(tween(180)),
-            ) { MediaMode(state, vm.conn, cover, glow, pulse) }
+            ) { MediaMode(state, vm.conn, cover, glow, pulse, vinyl) }
         }
     }
 }

@@ -46,7 +46,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.withTransform
-import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -64,53 +64,138 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
 /**
- * Медиа: обложка с подсветкой, справа — название акцентным цветом, время,
- * полоса прогресса, эквалайзер (настоящий звук Windows), кнопки и громкость. Акцентный цвет берётся из обложки.
- * Горизонтально — обложка слева, всё остальное справа; вертикально — обложка сверху, остальное под ней.
- * cover — уже раскодированная обложка (её же размытой рисует фон, см. App.kt и CoverAccent.kt).
+ * Медиа. Пока одна страница — «Плеер» (см. PlayerPage); здесь же то, что относится ко всему экрану «Медиа».
+ * cover — уже раскодированная обложка (её же рисует фон, см. App.kt и CoverAccent.kt).
+ * vinyl — показывать виниловую пластинку за обложкой (переключатель «Винил» в шестерёнке).
  */
 @Composable
-fun MediaMode(state: UiState, conn: Connection, cover: Cover?, bassGlow: Boolean, bassPulse: Boolean) {
-    MediaOnEffect(state.link, conn) // спектр с ПК идёт, только пока этот экран открыт
+fun MediaMode(state: UiState, conn: Connection, cover: Cover?, bassGlow: Boolean, bassPulse: Boolean, vinyl: Boolean) {
+    MediaOnEffect(state.link, conn) // спектр с ПК идёт, только пока этот экран открыт (на любой его странице)
+    PlayerPage(state, conn, cover, bassGlow, bassPulse, vinyl)
+}
+
+// Винил за обложкой: диаметр — 90% стороны обложки, выглядывает справа на 32% своего диаметра.
+// При 90% выезд «под обложку» на 0,4 диаметра (Vinyl.kt) прячет пластинку целиком: правый край
+// уходит на 0,08 диаметра левее края обложки, левый не вылезает за её левый край (запас ~3%).
+private const val VINYL_SIZE = 0.90f
+private const val VINYL_PEEK = 0.32f
+
+/**
+ * Страница «Плеер»: всё в одной стеклянной карточке. Горизонтально — [обложка + винил] слева,
+ * справа статус, название (белым), артист, альбом, время и полоса прогресса, эквалайзер (настоящий звук
+ * Windows), кнопки и громкость; вертикально — обложка с винилом по центру сверху, остальное под ней.
+ * Акцентный цвет берётся из обложки.
+ *
+ * Отступы карточки: слева/сверху — место под кнопки «назад» и шестерёнку (14 + 44 dp) и пристыкованные
+ * часы, плюс отступ выреза камеры. Размер обложки считается так, чтобы справа (или снизу) осталось
+ * место под кнопки и громкость.
+ */
+@Composable
+internal fun PlayerPage(state: UiState, conn: Connection, cover: Cover?, bassGlow: Boolean, bassPulse: Boolean, vinyl: Boolean) {
     val m = state.media
     // Цвет плавно перетекает при смене трека (600 мс).
     val accent by animateColorAsState(cover?.accent ?: DefaultAccent, tween(600), label = "accent")
     val frame = remember { SpectrumFrame() }
     val bass = remember { mutableFloatStateOf(0f) } // уровень баса из эквалайзера → свечение рамки
+    // Ключ трека для «смены пластинки». Старый ПК artKey не присылает — тогда по названию и артисту.
+    val trackKey = m.artKey.ifBlank { "${m.title}\n${m.artist}" }
+    // Доля ширины обложки, на которую выглядывает винил (0 — винила нет, место не резервируем).
+    val peek = if (vinyl) VINYL_SIZE * VINYL_PEEK else 0f
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout)) {
         val landscape = maxWidth > maxHeight
         val eqHeight = (if (landscape) maxHeight * 0.25f else maxHeight * 0.2f).coerceIn(56.dp, 170.dp)
         if (landscape) {
-            // Слева отступ побольше — там кнопка «назад» (14 + 44 dp).
-            val coverSize = minOf(maxHeight - 56.dp, maxWidth * 0.40f)
-            Row(
-                Modifier.fillMaxSize().padding(start = 76.dp, end = 36.dp, top = 46.dp, bottom = 28.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                MediaCover(cover, accent, m.playing, frame, bass, coverSize, bassGlow, bassPulse)
-                Spacer(Modifier.width(40.dp))
-                Info(m, conn, accent, eqHeight, frame, bass, landscape = true, Modifier.weight(1f).fillMaxHeight())
+            // Внешние отступы: слева кнопка «назад» (14 + 44 dp), сверху пристыкованные часы и шестерёнка.
+            // Внутренние: 18 по бокам, 12 сверху и снизу. Ниже — то, что остаётся под содержимое.
+            val contentW = maxWidth - (66 + 20 + 2 * 18).dp
+            val contentH = maxHeight - (46 + 12 + 2 * 12).dp
+            // Справа нужно не меньше 360 dp: кнопки (200) + громкость с заметным ползунком.
+            val infoMin = maxOf(360.dp, contentW * 0.5f)
+            val coverSize = minOf(contentH, (contentW - 22.dp - infoMin) / (1f + peek)).coerceAtLeast(64.dp)
+            // Низкий экран (Galaxy M21 горизонтально ~360 dp): название в одну строку, иначе не влезут кнопки.
+            val titleLines = if (contentH < 320.dp) 1 else 2
+            PlayerCard(accent, Modifier.fillMaxSize().padding(start = 66.dp, end = 20.dp, top = 46.dp, bottom = 12.dp)) {
+                Row(
+                    Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CoverWithVinyl(cover, accent, m.playing, trackKey, frame, bass, coverSize, bassGlow, bassPulse, vinyl)
+                    Spacer(Modifier.width(22.dp))
+                    Info(m, conn, accent, eqHeight, frame, bass, landscape = true, titleLines, Modifier.weight(1f).fillMaxHeight())
+                }
             }
         } else {
-            val coverSize = minOf(maxWidth - 72.dp, maxHeight * 0.40f)
-            Column(
-                Modifier.fillMaxSize().padding(start = 28.dp, end = 28.dp, top = 84.dp, bottom = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                MediaCover(cover, accent, m.playing, frame, bass, coverSize, bassGlow, bassPulse)
-                Spacer(Modifier.height(30.dp))
-                Info(m, conn, accent, eqHeight, frame, bass, landscape = false, Modifier.fillMaxWidth().weight(1f))
+            // Сверху 66 dp: кнопки «назад»/шестерёнка (14 + 44) и пристыкованные часы.
+            val contentW = maxWidth - (16 + 16 + 2 * 16).dp
+            val contentH = maxHeight - (66 + 16 + 2 * 18).dp
+            // Под обложкой нужно ~410 dp: тексты, время, кнопки, громкость и хоть немного эквалайзера.
+            val coverSize = minOf(contentW / (1f + peek), contentH * 0.40f, contentH - 410.dp).coerceAtLeast(80.dp)
+            PlayerCard(accent, Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 66.dp, bottom = 16.dp)) {
+                Column(
+                    Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    CoverWithVinyl(cover, accent, m.playing, trackKey, frame, bass, coverSize, bassGlow, bassPulse, vinyl)
+                    Spacer(Modifier.height(20.dp))
+                    Info(m, conn, accent, eqHeight, frame, bass, landscape = false, titleLines = 2, Modifier.fillMaxWidth().weight(1f))
+                }
             }
         }
     }
 }
 
-/** Правая (или нижняя) часть: название, время, эквалайзер, кнопки, громкость. */
+/**
+ * Стеклянная карточка плеера: стекло + лёгкий оттенок цвета обложки + мягкая тень.
+ * Фон — отдельный слой под содержимым, само содержимое НЕ обрезается: свечение обложки может выйти за край.
+ */
+@Composable
+private fun PlayerCard(accent: Color, modifier: Modifier, content: @Composable () -> Unit) {
+    val shape = RoundedCornerShape(28.dp)
+    Box(modifier) {
+        Box(
+            Modifier.matchParentSize()
+                .shadow(24.dp, shape, ambientColor = Color.Black.copy(alpha = 0.5f)) // тень — до обрезки стеклом
+                .glass(shape, fill = Color.White.copy(alpha = 0.08f))
+                .background(accent.copy(alpha = 0.06f)),
+        )
+        content()
+    }
+}
+
+/**
+ * Обложка и винил за ней. Пластинка рисуется раньше обложки (ниже по слоям) и выглядывает справа;
+ * ширина под выглядывание входит в размер блока — Info не наезжает. vinyl = false — только обложка.
+ */
+@Composable
+private fun CoverWithVinyl(
+    cover: Cover?, accent: Color, playing: Boolean, trackKey: String, frame: SpectrumFrame, bass: FloatState,
+    coverSize: Dp, bassGlow: Boolean, bassPulse: Boolean, vinyl: Boolean,
+) {
+    val disc = coverSize * VINYL_SIZE
+    Box(
+        Modifier.width(if (vinyl) coverSize + disc * VINYL_PEEK else coverSize).height(coverSize),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        if (vinyl) {
+            Vinyl(cover, accent, playing, trackKey, disc, Modifier.align(Alignment.CenterEnd))
+            // Непрозрачная подложка под обложкой: заглушка «нет обложки» полупрозрачная, и при смене трека
+            // обложки перетекают через прозрачность — пластинка под обложкой не должна просвечивать.
+            Box(Modifier.size(coverSize).clip(RoundedCornerShape(24.dp)).background(Color(0xFF111116)))
+        }
+        MediaCover(cover, accent, playing, frame, bass, coverSize, bassGlow, bassPulse)
+    }
+}
+
+/**
+ * Правая (или нижняя) часть: статус, название, артист, альбом, время, эквалайзер, кнопки, громкость.
+ * landscape — горизонтальная раскладка: отступы плотнее, кнопки и громкость одной строкой.
+ * titleLines — сколько строк отдать названию (на низком экране одну).
+ */
 @Composable
 private fun Info(
     m: MediaInfo, conn: Connection, accent: Color, eqHeight: Dp, frame: SpectrumFrame, bass: MutableFloatState,
-    landscape: Boolean, modifier: Modifier,
+    landscape: Boolean, titleLines: Int, modifier: Modifier,
 ) {
     Column(modifier, verticalArrangement = Arrangement.Center) {
         if (!m.has) {
@@ -119,38 +204,46 @@ private fun Info(
                 fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
             return@Column
         }
+        NowPlayingStatus(m.playing, accent)
+        Spacer(Modifier.height(4.dp))
         // Вертикальная акцентная черта слева от названия — рисуется сама, не перекомпоновывая текст.
         Box(Modifier.drawBehind { drawRect(accent, size = Size(3.dp.toPx(), size.height)) }.padding(start = 14.dp)) {
-            // Смена трека — перекрёстное затухание названия.
+            // Смена трека — перекрёстное затухание названия, артиста и альбома.
             AnimatedContent(
-                m.title to m.artist,
+                Triple(m.title, m.artist, m.album),
                 transitionSpec = { fadeIn(tween(400)) togetherWith fadeOut(tween(250)) },
                 label = "title",
-            ) { (title, artist) ->
+            ) { (title, artist, album) ->
                 Column {
                     Text(
-                        title.ifBlank { "Без названия" }, color = accent, fontSize = 26.sp, fontWeight = FontWeight.SemiBold,
-                        lineHeight = 30.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        // Лёгкое неоновое свечение текста — тень того же цвета.
-                        style = TextStyle(shadow = Shadow(accent.copy(alpha = 0.55f), blurRadius = 18f)),
+                        title.ifBlank { "Без названия" }, color = Glass.Text, fontSize = 26.sp, fontWeight = FontWeight.SemiBold,
+                        lineHeight = 30.sp, maxLines = titleLines, overflow = TextOverflow.Ellipsis,
                     )
                     if (artist.isNotBlank()) Text(
                         artist, color = Glass.Text, fontSize = 18.sp, fontWeight = FontWeight.Medium,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp),
                     )
+                    if (album.isNotBlank()) Text(
+                        album, color = Glass.TextDim, fontSize = 14.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp),
+                    )
                 }
             }
         }
+        // Горизонтально места по высоте мало — промежутки плотнее.
+        val gapTimeline = if (landscape) 8.dp else 14.dp
+        val gapEq = if (landscape) 6.dp else 12.dp
+        val gapControls = if (landscape) 6.dp else 10.dp
         // Таймлайн есть не у всех плееров (и у старого ПК его нет) — тогда время и полосу прячем.
         // Нет длительности или позиции — таймлайна нет: прячем и время, и полосу.
         if (m.durMs != null && m.durMs > 0 && m.posMs != null) {
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(gapTimeline))
             key(m.artKey, m.canSeek) { Timeline(m, conn, accent) }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(gapEq))
         // weight(fill = false): эквалайзер хочет eqHeight, но уступает место, если экран низкий.
         Equalizer(frame, conn.spectrum, accent, Modifier.fillMaxWidth().weight(1f, fill = false).height(eqHeight), bass)
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(gapControls))
         if (landscape) {
             // Горизонтально места по высоте мало: кнопки и громкость — одной строкой.
             Row(verticalAlignment = Alignment.CenterVertically) {
