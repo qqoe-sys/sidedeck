@@ -11,7 +11,8 @@ public sealed record MediaTimeline(long PosMs, long DurMs, long AtUnixMs, double
 /// <param name="AtUnixMs">Момент, к которому относится позиция (Unix-мс ПК).</param>
 /// <param name="Rate">Скорость хода позиции: 1.0 обычно, 0 на паузе.</param>
 public sealed record MediaState(bool Has, string Title, string Artist, string App, bool Playing, string? ArtBase64, string? ArtKey,
-    long? PosMs = null, long? DurMs = null, long? AtUnixMs = null, double Rate = 1.0, bool CanSeek = false);
+    long? PosMs = null, long? DurMs = null, long? AtUnixMs = null, double Rate = 1.0, bool CanSeek = false,
+    string Album = "");
 
 /// <summary>
 /// Что сейчас играет на ПК — через системные медиа-элементы Windows
@@ -221,7 +222,8 @@ public sealed class Media
             string? artNow;
             lock (_artLock) artNow = _lastArt;
             return new MediaState(true, props.Title ?? "", props.Artist ?? "", app, playing, artNow, artKey,
-                tl?.PosMs, tl?.DurMs, tl?.AtUnixMs, tl?.Rate ?? 1.0, tl is not null && info.Controls.IsPlaybackPositionEnabled);
+                tl?.PosMs, tl?.DurMs, tl?.AtUnixMs, tl?.Rate ?? 1.0, tl is not null && info.Controls.IsPlaybackPositionEnabled,
+                props.AlbumTitle ?? "");
         }
         catch (Exception e)
         {

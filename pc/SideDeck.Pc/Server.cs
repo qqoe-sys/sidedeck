@@ -496,7 +496,7 @@ public sealed class Server : IAsyncDisposable
                 {
                     var sent = await c.SendAsync(new
                     {
-                        t = "media", has = media.Has, title = media.Title, artist = media.Artist,
+                        t = "media", has = media.Has, title = media.Title, artist = media.Artist, album = media.Album,
                         app = media.App, playing = media.Playing,
                         art = sendArt ? media.ArtBase64 : null, artKey = media.ArtKey,
                         volume = vol?.level, muted = vol?.muted ?? false,

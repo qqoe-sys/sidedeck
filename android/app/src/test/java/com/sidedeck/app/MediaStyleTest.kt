@@ -50,5 +50,10 @@ class MediaStyleTest {
         assertEquals("СЕЙЧАС ИГРАЕТ", nowPlayingLabel(true))
         assertEquals("ПАУЗА", nowPlayingLabel(false))
     }
+    @Test fun parseAlbum_missingOrNull_isEmpty() {
+        assertEquals("", parseAlbum(null))
+        assertEquals("", parseAlbum(Any()))   // JSONObject.NULL и прочее не-String (org.json в JVM-тестах — заглушка, его не трогаем)
+        assertEquals("The Album", parseAlbum("The Album"))
+    }
     private fun hueDist(a: Float, b: Float) = ((a - b + 540f) % 360f) - 180f
 }

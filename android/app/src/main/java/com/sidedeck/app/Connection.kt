@@ -111,6 +111,7 @@ data class MediaInfo(
     // тот же ключ — та же песня, только картинка получше (просто перекрёстное затухание).
     val artKey: String = "",
     val canSeek: Boolean = false,
+    val album: String = "",          // название альбома; пусто — ПК не прислал
 )
 
 enum class LinkState { Searching, Connecting, NeedCode, Connected }
@@ -392,7 +393,8 @@ class Connection(private val ctx: Context, private val scope: CoroutineScope) {
                         m.optBoolean("muted"),
                         l("pos"), l("dur"), l("at"),
                         if (m.has("rate") && !m.isNull("rate")) m.optDouble("rate") else 1.0,
-                        artCache.hq, key, m.optBoolean("canSeek")))
+                        artCache.hq, key, m.optBoolean("canSeek"),
+                        parseAlbum(if (m.has("album")) m.opt("album") else null)))
                 }
             }
         }
