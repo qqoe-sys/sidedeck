@@ -48,7 +48,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.withTransform
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -63,6 +63,7 @@ import com.sidedeck.app.MediaInfo
 import com.sidedeck.app.UiState
 import com.sidedeck.app.positionNow
 import com.sidedeck.app.lyricsFor
+import com.sidedeck.app.trackInfoFor
 import androidx.compose.animation.Crossfade
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -183,6 +184,10 @@ internal fun PlayerPage(state: UiState, conn: Connection, cover: Cover?, bassGlo
     val trackKey = m.artKey.ifBlank { "${m.title}\n${m.artist}" }
     // Доля ширины обложки, на которую выглядывает винил (0 — винила нет, место не резервируем).
     val peek = if (vinyl) VINYL_SIZE * VINYL_PEEK else 0f
+    // Сведения о треке (кнопка (i)): только про этот трек; при смене трека панель закрывается сама.
+    val info = trackInfoFor(m, state.trackInfo)
+    var showInfo by remember(m.artKey) { mutableStateOf(false) }
+    val onInfo: (() -> Unit)? = if (info != null) ({ showInfo = !showInfo }) else null
 
     BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout)) {
         val landscape = maxWidth > maxHeight
@@ -205,9 +210,10 @@ internal fun PlayerPage(state: UiState, conn: Connection, cover: Cover?, bassGlo
                 ) {
                     CoverWithVinyl(cover, accent, m.playing, trackKey, frame, bass, coverSize, bassGlow, bassPulse, vinyl)
                     Spacer(Modifier.width(22.dp))
-                    Info(m, conn, accent, eqHeight, frame, bass, landscape = true, titleLines, Modifier.weight(1f).fillMaxHeight())
+                    Info(m, conn, accent, eqHeight, frame, bass, landscape = true, titleLines, Modifier.weight(1f).fillMaxHeight(), onInfo)
                 }
             }
+            InfoOverlay(showInfo && info != null, info, accent, Modifier.cardPadding(out).padding(12.dp).fillMaxHeight().width(340.dp)) { showInfo = false }
         } else {
             // Внешние отступы — CardInsets.Portrait (сверху 66 dp: кнопки «назад»/шестерёнка и часы).
             val out = CardInsets.Portrait
@@ -222,16 +228,41 @@ internal fun PlayerPage(state: UiState, conn: Connection, cover: Cover?, bassGlo
                 ) {
                     CoverWithVinyl(cover, accent, m.playing, trackKey, frame, bass, coverSize, bassGlow, bassPulse, vinyl)
                     Spacer(Modifier.height(20.dp))
-                    Info(m, conn, accent, eqHeight, frame, bass, landscape = false, titleLines = 2, Modifier.fillMaxWidth().weight(1f))
+                    Info(m, conn, accent, eqHeight, frame, bass, landscape = false, titleLines = 2, Modifier.fillMaxWidth().weight(1f), onInfo)
                 }
             }
+            InfoOverlay(showInfo && info != null, info, accent, Modifier.cardPadding(out).padding(12.dp).fillMaxWidth().heightIn(max = 420.dp)) { showInfo = false }
         }
+    }
+}
+
+/**
+ * Панель сведений поверх карточки (справа или снизу) + прозрачная подложка на весь экран: касание мимо
+ * панели закрывает её. Появление — затухание и небольшой сдвиг, 200 мс.
+ */
+@Composable
+private fun BoxScope.InfoOverlay(visible: Boolean, info: com.sidedeck.app.TrackInfo?, accent: Color, panel: Modifier, onClose: () -> Unit) {
+    if (visible) Box(Modifier.matchParentSize().clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClose))
+    androidx.compose.animation.AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(200)) + androidx.compose.animation.slideInHorizontally(tween(200)) { it / 12 },
+        exit = fadeOut(tween(150)),
+        modifier = Modifier.align(Alignment.CenterEnd),
+    ) {
+        // info здесь не null (visible требует его); на время исчезновения держим последнее значение.
+        val last = remember { mutableStateOf(info) }
+        if (info != null) last.value = info
+        last.value?.let { TrackInfoPanel(it, accent, onClose, panel) }
     }
 }
 
 /**
  * Стеклянная карточка плеера: стекло + лёгкий оттенок цвета обложки + мягкая тень.
  * Фон — отдельный слой под содержимым, само содержимое НЕ обрезается: свечение обложки может выйти за край.
+ *
+ * Тень — своя (softOuterShadow), а не системная Modifier.shadow: системная считает карточку непрозрачной и
+ * не рисует тень под её серединой, а сквозь полупрозрачное стекло видна полоса тени у краёв — внутри
+ * получался светлый прямоугольник с прямыми углами (найдено на Galaxy M21 по скриншоту).
  */
 @Composable
 private fun PlayerCard(accent: Color, modifier: Modifier, content: @Composable () -> Unit) {
@@ -239,11 +270,37 @@ private fun PlayerCard(accent: Color, modifier: Modifier, content: @Composable (
     Box(modifier) {
         Box(
             Modifier.matchParentSize()
-                .shadow(24.dp, shape, ambientColor = Color.Black.copy(alpha = 0.5f)) // тень — до обрезки стеклом
+                .softOuterShadow(28.dp)
                 .glass(shape, fill = Color.White.copy(alpha = 0.08f))
                 .background(accent.copy(alpha = 0.06f)),
         )
         content()
+    }
+}
+
+/**
+ * Мягкая тень ТОЛЬКО снаружи скруглённого прямоугольника: несколько расширяющихся полупрозрачных слоёв,
+ * сдвинутых чуть вниз, а сама карточка вырезана (ClipOp.Difference) — сквозь стекло тень не видна.
+ * Без размытия (RenderEffect есть только с Android 12) — работает на всех версиях, рисуется один раз.
+ */
+private fun Modifier.softOuterShadow(radius: Dp): Modifier = drawWithCache {
+    val r = radius.toPx()
+    val card = androidx.compose.ui.graphics.Path().apply {
+        addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, size.width, size.height, CornerRadius(r, r)))
+    }
+    val step = 3.dp.toPx()
+    val dy = 4.dp.toPx()
+    onDrawBehind {
+        clipPath(card, androidx.compose.ui.graphics.ClipOp.Difference) {
+            for (k in 1..8) {
+                val grow = k * step
+                drawRoundRect(
+                    Color.Black.copy(alpha = 0.045f * (1f - k / 9f)),
+                    topLeft = Offset(-grow, -grow + dy), size = Size(size.width + 2 * grow, size.height + 2 * grow),
+                    cornerRadius = CornerRadius(r + grow, r + grow),
+                )
+            }
+        }
     }
 }
 
@@ -279,7 +336,7 @@ private fun CoverWithVinyl(
 @Composable
 private fun Info(
     m: MediaInfo, conn: Connection, accent: Color, eqHeight: Dp, frame: SpectrumFrame, bass: MutableFloatState,
-    landscape: Boolean, titleLines: Int, modifier: Modifier,
+    landscape: Boolean, titleLines: Int, modifier: Modifier, onInfo: (() -> Unit)? = null,
 ) {
     Column(modifier, verticalArrangement = Arrangement.Center) {
         if (!m.has) {
@@ -288,7 +345,11 @@ private fun Info(
                 fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
             return@Column
         }
-        NowPlayingStatus(m.playing, accent)
+        // Статус и справа на той же линии — кнопка (i), если ПК прислал сведения об этом треке.
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            NowPlayingStatus(m.playing, accent, Modifier.weight(1f))
+            if (onInfo != null) InfoButton(onInfo)
+        }
         Spacer(Modifier.height(4.dp))
         // Вертикальная акцентная черта слева от названия — рисуется сама, не перекомпоновывая текст.
         Box(Modifier.drawBehind { drawRect(accent, size = Size(3.dp.toPx(), size.height)) }.padding(start = 14.dp)) {
