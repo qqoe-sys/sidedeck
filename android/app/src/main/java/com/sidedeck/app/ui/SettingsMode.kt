@@ -76,6 +76,19 @@ fun SettingsMode(vm: MainViewModel) {
                 }
                 Switch(cover, { vm.conn.setCoverLookup(it) })
             }
+            val lyricsOn = st.lyricsLookup
+            if (lyricsOn != null && st.link == com.sidedeck.app.LinkState.Connected)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Текст песен и сведения о треке", color = Glass.Text, fontSize = 15.sp)
+                    Text(
+                        if (st.yandex == true) "Названия треков уходят в Яндекс Музыку (от вашего аккаунта), lrclib.net, Apple и Deezer"
+                        else "Названия треков уходят в lrclib.net, Apple и Deezer",
+                        color = Glass.TextFaint, fontSize = 12.sp,
+                    )
+                }
+                Switch(lyricsOn, { vm.conn.setLyricsLookup(it) })
+            }
         }
 
         val autoOpen = st.autoOpen

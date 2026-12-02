@@ -129,6 +129,10 @@ data class UiState(
     val wallpaper: ByteArray? = null, // текущие обои рабочего стола ПК (JPEG)
     val coverLookup: Boolean? = null, // «искать обложки в интернете» на ПК; null — ПК не сообщил (старая версия)
     val autoOpen: Boolean? = null,    // «открывать SideDeck на телефоне при запуске на ПК»; null — ПК не сообщил
+    val lyrics: Lyrics? = null,       // текст песни от ПК (для какого трека — в lyrics.artKey)
+    val trackInfo: TrackInfo? = null, // сведения о треке для кнопки (i)
+    val lyricsLookup: Boolean? = null, // «текст песен и сведения о треке» на ПК; null — ПК старый
+    val yandex: Boolean? = null,       // подключён ли на ПК аккаунт Яндекс Музыки (для честной подписи в настройках)
 )
 
 /**
@@ -318,7 +322,23 @@ class Connection(private val ctx: Context, private val scope: CoroutineScope) {
                 if (m.has("now") && !m.isNull("now")) pcClockOffsetMs = m.optLong("now") - System.currentTimeMillis()
                 val cover = if (m.has("coverLookup") && !m.isNull("coverLookup")) m.optBoolean("coverLookup") else null
                 val auto = if (m.has("autoOpen") && !m.isNull("autoOpen")) m.optBoolean("autoOpen") else null
-                _state.update { it.copy(link = LinkState.Connected, pcName = m.optString("name"), error = null, coverLookup = cover, autoOpen = auto) }
+                _state.update {
+                    it.copy(link = LinkState.Connected, pcName = m.optString("name"), error = null, coverLookup = cover, autoOpen = auto,
+                        lyricsLookup = optBool(m, "lyricsLookup"), yandex = optBool(m, "yandex"))
+                }
+            }
+            // ПК поменял переключатели сам (подключили/отключили Яндекс в трее).
+            "settings_state" -> _state.update {
+                it.copy(coverLookup = optBool(m, "coverLookup") ?: it.coverLookup, autoOpen = optBool(m, "autoOpen") ?: it.autoOpen,
+                    lyricsLookup = optBool(m, "lyricsLookup") ?: it.lyricsLookup, yandex = optBool(m, "yandex") ?: it.yandex)
+            }
+            "lyrics" -> parseLyrics(m)?.let { ly -> _state.update { it.copy(lyrics = ly) } }
+            "trackinfo" -> {
+                fun s(k: String) = if (!m.has(k) || m.isNull(k)) null else m.optString(k).ifBlank { null }
+                fun i(k: String) = if (!m.has(k) || m.isNull(k)) null else m.optInt(k).takeIf { it > 0 }
+                val info = TrackInfo(m.optString("artKey"), s("album"), s("date"), s("genre"), i("track"), i("tracks"),
+                    s("kind"), s("label"), s("isrc"), i("bpm"), optBool(m, "explicit"))
+                _state.update { it.copy(trackInfo = info) }
             }
             "spec" -> {
                 // Каждый кадр — новый массив: StateFlow сравнивает массивы по ссылке, тот же объект не дал бы обновления.
@@ -445,6 +465,32 @@ class Connection(private val ctx: Context, private val scope: CoroutineScope) {
     fun setCoverLookup(on: Boolean) {
         send(JSONObject().put("t", "settings").put("coverLookup", on))
         _state.update { it.copy(coverLookup = on) }
+    }
+
+    /** «Текст песен и сведения о треке» — переключатель живёт на ПК (ищет ПК). */
+    fun setLyricsLookup(on: Boolean) {
+        send(JSONObject().put("t", "settings").put("lyricsLookup", on))
+        _state.update { it.copy(lyricsLookup = on) }
+    }
+
+    /** Булево поле сообщения или null, если его нет (старый ПК). */
+    private fun optBool(m: JSONObject, k: String): Boolean? = if (m.has(k) && !m.isNull(k)) m.optBoolean(k) else null
+
+    /**
+     * {t:"lyrics", artKey, lines:[[ms,"текст"],…], source} → Lyrics. Битые строки пропускаем, ничего не роняем;
+     * пустой или битый список — null (тогда на стр. 2 остаётся анализатор).
+     */
+    private fun parseLyrics(m: JSONObject): Lyrics? {
+        val arr = m.optJSONArray("lines") ?: return null
+        val lines = ArrayList<LyricLine>(arr.length())
+        for (i in 0 until arr.length()) {
+            val pair = arr.optJSONArray(i) ?: continue
+            if (pair.length() < 2) continue
+            val ms = pair.optLong(0, -1)
+            if (ms < 0) continue
+            lines += LyricLine(ms, pair.optString(1))
+        }
+        return if (lines.isEmpty()) null else Lyrics(m.optString("artKey"), lines, m.optString("source"))
     }
 
     /** Открывать ли SideDeck на телефоне, когда ПК его находит (ПК запомнит в AutoOpen); локально — сразу. */
