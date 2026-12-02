@@ -197,6 +197,7 @@ sealed class Tray : IDisposable
     readonly ToolStripMenuItem _autostart = new("Автозапуск с Windows (с правами админа)");
     readonly ToolStripMenuItem _vddDriver = new("Установить драйвер монитора");
     readonly ToolStripMenuItem _sensorDriver = new("Установить драйвер датчиков");
+    readonly ToolStripMenuItem _yandex = new("Яндекс Музыка: подключить…"); // токен для текстов песен
     readonly SynchronizationContext _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
 
     public Tray(Server server, AdbWatcher adb)
@@ -210,6 +211,13 @@ sealed class Tray : IDisposable
         menu.Items.Add(_autostart);
         menu.Items.Add(_vddDriver);
         menu.Items.Add(_sensorDriver);
+        menu.Items.Add(_yandex);
+        _yandex.Click += (_, _) =>
+        {
+            using var dlg = new YandexDialog(_server.Yandex, _server.BroadcastSettings);
+            dlg.ShowDialog();
+            Refresh();
+        };
         menu.Items.Add("Открыть папку настроек", null, (_, _) => Process.Start("explorer.exe", ConfigStore.Dir));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Выход", null, (_, _) => Application.Exit());
@@ -261,6 +269,7 @@ sealed class Tray : IDisposable
         // в потоке интерфейса он подвешивал бы трей.
         _vddDriver.Visible = _showVdd;
         _sensorDriver.Visible = _showPawnIo;
+        _yandex.Text = _server.Yandex.IsConnected ? "Яндекс Музыка: подключено ✓ — отключить…" : "Яндекс Музыка: подключить…";
     }
 
     // Кэш «показывать ли пункты драйверов». volatile — пишет фоновый поток, читает поток интерфейса.

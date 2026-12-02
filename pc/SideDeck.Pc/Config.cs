@@ -26,6 +26,11 @@ public sealed class AppConfig
     public string? AdbPath { get; set; }
     /// <summary>Искать обложки в интернете (названия треков уходят в Яндекс Музыку и Apple). Переключатель на телефоне.</summary>
     public bool CoverLookup { get; set; } = true;
+    /// <summary>
+    /// Искать текст песни и сведения о треке (названия уходят в Яндекс Музыку — только если подключён токен,
+    /// в lrclib.net, Apple и Deezer). Переключатель на телефоне.
+    /// </summary>
+    public bool LyricsLookup { get; set; } = true;
     /// <summary>Открывать приложение на телефоне (adb am start) при подключении и после обновления APK. Переключатель на телефоне.</summary>
     public string? LastWirelessAdbEndpoint { get; set; }
     public bool AutoOpen { get; set; } = true;

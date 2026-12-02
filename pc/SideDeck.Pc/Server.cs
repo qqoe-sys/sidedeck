@@ -249,6 +249,7 @@ public sealed class Server : IAsyncDisposable
         bool any = false;
         if (m["coverLookup"] is JsonValue cl && cl.TryGetValue<bool>(out var cover)) { cfg.CoverLookup = cover; any = true; }
         if (m["autoOpen"] is JsonValue ao && ao.TryGetValue<bool>(out var open)) { cfg.AutoOpen = open; any = true; }
+        if (m["lyricsLookup"] is JsonValue ll && ll.TryGetValue<bool>(out var lyr)) { cfg.LyricsLookup = lyr; any = true; }
         return any;
     }
 
@@ -258,9 +259,23 @@ public sealed class Server : IAsyncDisposable
         Log.Write($"Подключился: {c.Name} ({(c.IsLocal ? "USB" : "Wi-Fi")})");
         ClientsChanged?.Invoke();
         // now — часы ПК (Unix-мс): телефон по ним считает, сколько прошло с отметки позиции трека, не доверяя своим часам.
-        await c.SendAsync(new { t = "welcome", name = Environment.MachineName, version = AppVersion.Text, tid = c.TokenId, now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), coverLookup = _cfg.CoverLookup, autoOpen = _cfg.AutoOpen }); // версия из сборки (csproj), не вписанная руками
+        await c.SendAsync(new { t = "welcome", name = Environment.MachineName, version = AppVersion.Text, tid = c.TokenId, now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), coverLookup = _cfg.CoverLookup, autoOpen = _cfg.AutoOpen, lyricsLookup = _cfg.LyricsLookup, yandex = Yandex.IsConnected }); // версия из сборки (csproj), не вписанная руками
         await c.SendAsync(new { t = "tiles", tiles = _cfg.Tiles });
         _ = Task.Run(() => SendWallpaper(new[] { c }));
+    }
+
+    /// <summary>Токен Яндекс Музыки (только на ПК, зашифрован). Трей подключает/отключает его через этот же объект.</summary>
+    public YandexToken Yandex { get; } = new();
+
+    /// <summary>
+    /// Состояние переключателей изменилось на ПК (подключили/отключили Яндекс) — сообщить всем телефонам,
+    /// чтобы подпись «куда уходят названия треков» в настройках была честной.
+    /// </summary>
+    public void BroadcastSettings()
+    {
+        var msg = new { t = "settings_state", coverLookup = _cfg.CoverLookup, autoOpen = _cfg.AutoOpen, lyricsLookup = _cfg.LyricsLookup, yandex = Yandex.IsConnected };
+        foreach (var c in _clients.Keys.Where(x => x.Authed))
+            _ = Task.Run(async () => { try { await c.SendAsync(msg); } catch { } });
     }
 
     async Task Press(Client c, string? id)
