@@ -78,4 +78,32 @@ public class TempoTrackerTests
     {
         var t = new TempoTracker(48000); Feed(t, Clicks(120, 10)); t.Reset(); Assert.Null(t.Estimate().Bpm);
     }
+
+    [Theory]
+    [InlineData(90)] [InlineData(100)]
+    public void Clicks_HalfIntegerPeriod_ConfStaysHigh(double bpm)
+    {
+        // Период между кадрами огибающей дробный — уверенность не должна падать вдвое.
+        var t = new TempoTracker(48000); Feed(t, Clicks(bpm, 10));
+        var e = t.Estimate();
+        Assert.NotNull(e.Bpm);
+        Assert.True(e.Conf >= 0.6, $"conf {e.Conf}");
+    }
+
+    [Fact]
+    public void Beat_StaysConsistentOverMinutes()
+    {
+        // 200 с щелчков по 1 с: после захвата номер доли растёт ровно на 2 (две доли за секунду) по модулю 4.
+        var t = new TempoTracker(48000); var c = Clicks(120, 200);
+        int prev = -1, checks = 0;
+        for (int s = 0; s < 200; s++)
+        {
+            Feed(t, c.AsSpan(s * 48000, 48000).ToArray());
+            var e = t.Estimate();
+            if (e.Bpm is null) { prev = -1; continue; }
+            if (prev >= 0) { Assert.Equal((prev + 2) % 4, e.Beat); checks++; }
+            prev = e.Beat;
+        }
+        Assert.True(checks > 150, $"checks {checks}");
+    }
 }

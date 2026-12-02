@@ -23,7 +23,8 @@ sealed class TempoTracker
     readonly float[] _re = new float[Win], _im = new float[Win];
     readonly float[] _prevMag, _mag;
     readonly float[] _env;                       // кольцо огибающей
-    readonly float[] _lin;                       // огибающая по порядку времени, без среднего
+    readonly float[] _smooth;                    // сглаженная огибающая по порядку времени
+    readonly float[] _lin;                       // она же без среднего
     readonly double[] _ac;
     readonly int _lagMin, _lagMax;
 
@@ -31,8 +32,9 @@ sealed class TempoTracker
     bool _havePrev;
     long _framesTotal;
 
-    // Единственное состояние, которое меняет Estimate: где «заперт» отсчёт долей.
-    long _lockFrame;
+    // Единственное состояние, которое меняет Estimate: счёт долей идёт шаг за шагом от прошлого вызова.
+    long _prevBeatFrame;
+    int _prevBeat;
     double _lockBpm;
     bool _locked;
 
@@ -45,9 +47,10 @@ sealed class TempoTracker
         _mag = new float[_bins + 1];
         int n = (int)(EnvSeconds * _fps);
         _env = new float[n];
+        _smooth = new float[n];
         _lin = new float[n];
-        _lagMin = Math.Max(2, (int)Math.Floor(60 * _fps / MaxBpm));
-        _lagMax = (int)Math.Ceiling(60 * _fps / MinBpm);
+        _lagMin = Math.Max(2, (int)Math.Ceiling(60 * _fps / MaxBpm)); // границы внутри 70..180
+        _lagMax = (int)Math.Floor(60 * _fps / MinBpm);
         _ac = new double[Math.Min(n, 4 * _lagMax + 2)];
     }
 
@@ -56,7 +59,7 @@ sealed class TempoTracker
         Array.Clear(_recent); Array.Clear(_prevMag); Array.Clear(_env);
         _recentPos = _sinceHop = _envPos = _envCount = 0;
         _havePrev = false; _framesTotal = 0;
-        _locked = false; _lockFrame = 0; _lockBpm = 0;
+        _locked = false; _prevBeatFrame = 0; _prevBeat = 0; _lockBpm = 0;
     }
 
     public void Push(ReadOnlySpan<float> mono)
@@ -103,10 +106,18 @@ sealed class TempoTracker
 
         // Огибающая по порядку времени (самое старое первым) без среднего.
         int start = _envCount == _env.Length ? _envPos : 0;
+        // Сглаживаем фильтром [¼, ½, ¼]: начало звука шириной в кадр иначе «промахивается» мимо дробного периода.
         double mean = 0;
-        for (int i = 0; i < n; i++) { float v = _env[(start + i) % _env.Length]; _lin[i] = v; mean += v; }
+        for (int i = 0; i < n; i++)
+        {
+            float c0 = _env[(start + i) % _env.Length];
+            float l0 = i > 0 ? _env[(start + i - 1) % _env.Length] : c0;
+            float r0 = i < n - 1 ? _env[(start + i + 1) % _env.Length] : c0;
+            float v = 0.25f * l0 + 0.5f * c0 + 0.25f * r0;
+            _smooth[i] = v; mean += v;
+        }
         mean /= n;
-        for (int i = 0; i < n; i++) _lin[i] -= (float)mean;
+        for (int i = 0; i < n; i++) _lin[i] = _smooth[i] - (float)mean;
 
         // Смещённая автокорреляция (без деления на число пар): длинные лаги слабее — это отсекает «половинный» темп.
         int maxLag = Math.Min(_ac.Length - 1, n - 1);
@@ -136,7 +147,7 @@ sealed class TempoTracker
         double a = _ac[best - 1], b = _ac[best], c = _ac[best + 1];
         double den = a - 2 * b + c;
         if (den < 0) L = best + Math.Clamp(0.5 * (a - c) / den, -0.5, 0.5);
-        double bpmOut = 60 * _fps / L;
+        double bpmOut = Math.Clamp(60 * _fps / L, MinBpm, MaxBpm); // после параболы не выходим за 70..180
         double conf = Math.Clamp(_ac[best] / ac0, 0, 1);
         if (conf < MinConf) { Unlock(); return new TempoEstimate(null, conf, 0, 0); }
 
@@ -150,20 +161,25 @@ sealed class TempoTracker
             {
                 int idx = n - 1 - phi - (int)Math.Round(k * L);
                 if (idx < 0) break;
-                s += _env[(start + idx) % _env.Length];
+                s += _smooth[idx]; // фаза — по сглаженной огибающей
             }
             if (s > bestSum) { bestSum = s; bestPhi = phi; }
         }
         double phase = bestPhi / L;
 
-        // Номер доли: считаем от кадра, где темп «заперли».
+        // Номер доли: шаг за шагом от прошлого вызова (ошибка L не копится за десятки ударов).
         long lastBeatFrame = _framesTotal - 1 - bestPhi;
+        int beat;
         if (!_locked || Math.Abs(bpmOut - _lockBpm) / _lockBpm > 0.03)
         {
-            _locked = true; _lockBpm = bpmOut; _lockFrame = lastBeatFrame;
+            _locked = true; _lockBpm = bpmOut; beat = 0;
         }
-        long beats = (long)Math.Round((lastBeatFrame - _lockFrame) / L);
-        int beat = (int)(((beats % 4) + 4) % 4);
+        else
+        {
+            long steps = (long)Math.Round((lastBeatFrame - _prevBeatFrame) / L);
+            beat = (int)((((_prevBeat + steps) % 4) + 4) % 4);
+        }
+        _prevBeat = beat; _prevBeatFrame = lastBeatFrame;
         return new TempoEstimate(bpmOut, conf, phase, beat);
     }
 
