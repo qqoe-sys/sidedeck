@@ -14,6 +14,9 @@ public sealed record MediaState(bool Has, string Title, string Artist, string Ap
     long? PosMs = null, long? DurMs = null, long? AtUnixMs = null, double Rate = 1.0, bool CanSeek = false,
     string Album = "");
 
+/// <summary>Новый трек: ключ, по которому телефон отличает треки, и всё, что нужно для поиска текста.</summary>
+public sealed record TrackKey(string ArtKey, string Artist, string Title, string Album, long? DurMs, string App);
+
 /// <summary>
 /// Что сейчас играет на ПК — через системные медиа-элементы Windows
 /// (то же, что показывает всплывашка громкости): Spotify, браузер, Яндекс Музыка и т. д.
@@ -44,6 +47,9 @@ public sealed class Media
     /// </summary>
     public event Action<string>? AppChanged;
     string? _lastApp;
+
+    /// <summary>Сменился трек (новый artKey). Server по нему ищет текст песни и сведения о треке.</summary>
+    public event Action<TrackKey>? TrackChanged;
 
     void NoteApp(string app)
     {
@@ -170,7 +176,8 @@ public sealed class Media
             NoteApp(app);
 
             var artKey = $"{app}|{props.Title}|{props.Artist}";
-            if (artKey != _lastArtKey)
+            bool newTrack = artKey != _lastArtKey;
+            if (newTrack)
             {
                 // Смена трека: читаем обложку и запускаем отсчёт окна перечитывания.
                 lock (_artLock)
@@ -218,6 +225,11 @@ public sealed class Media
                     SafeUpdated(t.LastUpdatedTime, DateTimeOffset.UtcNow), EffectiveRate(playing, info.PlaybackRate));
             }
             catch (Exception e) { Log.Write("Медиа: таймлайн: " + e.Message); }
+
+            // Новый трек — поиск текста и сведений (Server). Здесь, а не выше: длительность уже известна (нужна lrclib).
+            if (newTrack)
+                try { TrackChanged?.Invoke(new TrackKey(artKey, props.Artist ?? "", props.Title ?? "", props.AlbumTitle ?? "", tl?.DurMs, app)); }
+                catch (Exception e) { Log.Write("Медиа: смена трека: " + e.Message); }
 
             string? artNow;
             lock (_artLock) artNow = _lastArt;

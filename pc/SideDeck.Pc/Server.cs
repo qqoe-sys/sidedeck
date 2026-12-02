@@ -35,6 +35,8 @@ sealed class Client(WebSocket ws, bool isLocal)
     public Task StatusWrite = Task.CompletedTask;
     public string? DeliveredMediaKey;
     public string? DeliveredArtKey;
+    /// <summary>Для какого трека этому телефону уже ушли текст песни и сведения (как DeliveredArtKey у обложки).</summary>
+    public string? DeliveredLyricsKey, DeliveredInfoKey;
 
     public async Task<bool> SendAsync(object msg)
     {
@@ -75,6 +77,8 @@ public sealed class Server : IAsyncDisposable
         // Эквалайзер слушает только процесс плеера (звук всей Windows больше не берём).
         _spectrum = new AudioSpectrum(pid => new ProcessLoopbackSource(pid), PublishSpectrum);
         _media.AppChanged += OnPlayerAppChanged;
+        _lyricsFinder = new LyricsFinder(token: () => Yandex.Load());
+        _media.TrackChanged += OnTrackChanged;
         _screen = screen;
         if (screen is not null) screen.Stopped += () => { if (_touch.IsValueCreated) _touch.Value.ReleaseAll(); };
     }
@@ -524,11 +528,81 @@ public sealed class Server : IAsyncDisposable
                         else if (media.ArtKey != c.DeliveredArtKey) c.DeliveredArtKey = null;
                     }
                 }
+                // Текст и сведения уже найдены для этого трека, а телефон их ещё не получал (подключился посреди песни).
+                if (media.ArtKey is { } ak)
+                {
+                    if (LyricsFor(ak, c.DeliveredLyricsKey, _lyricsMsg) is { } lm && await c.SendAsync(lm)) c.DeliveredLyricsKey = ak;
+                    if (LyricsFor(ak, c.DeliveredInfoKey, _infoMsg) is { } im && await c.SendAsync(im)) c.DeliveredInfoKey = ak;
+                }
             }
         }
     }
 
     /// <summary>Обложка пришла позже самого media (Windows дочитал или нашли в сети) — отдельное сообщение всем телефонам.</summary>
+    // ---------- Текст песни и сведения о треке ----------
+
+    /// <summary>Готовое сообщение для конкретного трека (artKey) — его отдают и тем, кто подключится позже.</summary>
+    public sealed record CachedMessage(string ArtKey, object Message);
+
+    readonly LyricsFinder _lyricsFinder;
+    readonly TrackInfoFinder _infoFinder = new();
+    volatile CachedMessage? _lyricsMsg, _infoMsg;
+    CancellationTokenSource? _lyricsCts;
+    volatile string? _currentTrack;
+
+    /// <summary>
+    /// Что отправить телефону, у которого сейчас трек clientArtKey и которому уже доставлено deliveredKey:
+    /// сообщение current, только если оно про этот же трек и ещё не доставлено. Чистая функция — для теста.
+    /// </summary>
+    internal static object? LyricsFor(string clientArtKey, string? deliveredKey, CachedMessage? current) =>
+        current is not null && current.ArtKey == clientArtKey && deliveredKey != clientArtKey ? current.Message : null;
+
+    /// <summary>Новый трек: прошлый поиск отменяем, старые находки забываем, ищем текст и сведения в фоне.</summary>
+    void OnTrackChanged(TrackKey tk)
+    {
+        _currentTrack = tk.ArtKey;
+        _lyricsCts?.Cancel();
+        _lyricsCts = null;
+        _lyricsMsg = null; _infoMsg = null;
+        if (!_cfg.LyricsLookup || string.IsNullOrWhiteSpace(tk.Title) || !CoverFinder.IsLookupAllowedApp(tk.App)) return;
+        var cts = _lyricsCts = new CancellationTokenSource();
+        var fromBrowser = CoverFinder.IsBrowserApp(tk.App);
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                if (await _lyricsFinder.FindAsync(tk.Artist, tk.Title, tk.Album, tk.DurMs, fromBrowser, cts.Token) is { } found
+                    && !cts.IsCancellationRequested && _currentTrack == tk.ArtKey)
+                {
+                    var msg = new { t = "lyrics", artKey = tk.ArtKey, lines = found.lines.Select(l => new object[] { l.Ms, l.Text }), source = found.source };
+                    _lyricsMsg = new CachedMessage(tk.ArtKey, msg);
+                    await Broadcast(msg, tk.ArtKey, c => c.DeliveredLyricsKey = tk.ArtKey);
+                }
+                if (await _infoFinder.FindAsync(tk.Artist, tk.Title, fromBrowser, cts.Token) is { } i
+                    && !cts.IsCancellationRequested && _currentTrack == tk.ArtKey)
+                {
+                    var msg = new
+                    {
+                        t = "trackinfo", artKey = tk.ArtKey, album = i.Album, date = i.Date, genre = i.Genre, track = i.Track,
+                        tracks = i.Tracks, kind = i.Kind, label = i.Label, isrc = i.Isrc, bpm = i.Bpm, @explicit = i.Explicit,
+                    };
+                    _infoMsg = new CachedMessage(tk.ArtKey, msg);
+                    await Broadcast(msg, tk.ArtKey, c => c.DeliveredInfoKey = tk.ArtKey);
+                }
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception e) { Log.Write("Текст/сведения: " + e.Message); }
+        });
+    }
+
+    /// <summary>Разослать всем подключённым телефонам и отметить доставку.</summary>
+    async Task Broadcast(object msg, string artKey, Action<Client> delivered)
+    {
+        foreach (var c in _clients.Keys.Where(x => x.Authed))
+            try { if (await c.SendAsync(msg)) delivered(c); }
+            catch (Exception e) { Log.Write("Текст: отправка: " + e.Message); }
+    }
+
     void OnArtUpdated(string artKey, string art, bool hq)
     {
         foreach (var c in _clients.Keys.Where(x => x.Authed))

@@ -8,9 +8,9 @@ namespace SideDeck.Pc;
 /// </summary>
 sealed class YandexDialog : Form
 {
-    // Страница входа Яндекса для приложения Яндекс Музыки: после входа в адресной строке будет access_token=...
-    // Ссылка и порядок — как в README открытой библиотеки yandex-music-api (MarshalX).
-    const string AuthUrl = "https://oauth.yandex.ru/authorize?response_type=token&client_id=23cabbbdc6cd418abb4b39c32c41195d";
+    // Инструкция «как получить токен» из документации открытой библиотеки yandex-music-api (MarshalX):
+    // там несколько способов, и её поддерживают в актуальном виде лучше, чем зашитая сюда ссылка на вход.
+    const string AuthUrl = "https://ym.marshal.dev/token";
 
     public YandexDialog(YandexToken token, Action changed)
     {
@@ -28,10 +28,10 @@ sealed class YandexDialog : Form
             Left = 16, Top = 14, Width = 488, Height = 96,
             Text = "Токен — ключ доступа к вашему аккаунту Яндекс Музыки. SideDeck хранит его только на этом " +
                    "компьютере в зашифрованном виде и использует только для поиска текстов песен. Пароль от Яндекса не нужен.\n\n" +
-                   (connected ? "Сейчас аккаунт подключён." : "Как получить: откройте ссылку ниже, войдите в Яндекс, " +
-                   "затем скопируйте из адресной строки часть после access_token= (до знака &)."),
+                   (connected ? "Сейчас аккаунт подключён." : "Как получить: откройте инструкцию по ссылке ниже, " +
+                   "получите токен одним из способов и вставьте его в поле."),
         };
-        var link = new LinkLabel { Left = 16, Top = 114, Width = 488, Text = "Открыть страницу входа Яндекса", Visible = !connected };
+        var link = new LinkLabel { Left = 16, Top = 114, Width = 488, Text = "Как получить токен (инструкция yandex-music-api)", Visible = !connected };
         link.LinkClicked += (_, _) => Process.Start(new ProcessStartInfo(AuthUrl) { UseShellExecute = true });
         var box = new TextBox { Left = 16, Top = 146, Width = 488, UseSystemPasswordChar = true, PlaceholderText = "Вставьте токен", Visible = !connected };
         var error = new Label { Left = 16, Top = 176, Width = 488, ForeColor = Color.Firebrick };
