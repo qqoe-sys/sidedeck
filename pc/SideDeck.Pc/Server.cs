@@ -27,6 +27,8 @@ sealed class Client(WebSocket ws, bool isLocal)
     public volatile bool GameOn;
     /// <summary>Телефон сейчас на экране «Медиа» — ему нужен эквалайзер (спектр звука).</summary>
     public volatile bool MediaOn;
+    /// <summary>Телефон открыл страницу анализатора (стерео, громкость, темп) — обычный спектр ему мало.</summary>
+    public volatile bool AnalyzerOn;
     /// <summary>1 — прошлый кадр спектра этому телефону ещё отправляется: следующий пропускаем, таймер не ждёт.</summary>
     public int SpecBusy;
     readonly SemaphoreSlim _sendLock = new(1, 1);  // WebSocket не любит параллельную отправку
@@ -75,7 +77,7 @@ public sealed class Server : IAsyncDisposable
         _cfg = cfg;
         _media.CoverLookupEnabled = () => _cfg.CoverLookup;
         // Эквалайзер слушает только процесс плеера (звук всей Windows больше не берём).
-        _spectrum = new AudioSpectrum(pid => new ProcessLoopbackSource(pid), f => { if (f.B is { } b) PublishSpectrum(b); });
+        _spectrum = new AudioSpectrum(pid => new ProcessLoopbackSource(pid), PublishFrame);
         _media.AppChanged += OnPlayerAppChanged;
         _lyricsFinder = new LyricsFinder(token: () => Yandex.Load());
         _media.TrackChanged += OnTrackChanged;
@@ -219,6 +221,7 @@ public sealed class Server : IAsyncDisposable
                 break;
             case "game": c.GameOn = (bool?)m["on"] ?? false; break;
             case "mediaOn": c.MediaOn = (bool?)m["on"] ?? false; UpdateSpectrumListening(); break;
+            case "analyzer": c.AnalyzerOn = (bool?)m["on"] ?? false; UpdateSpectrumListening(); break;
             case "wallpaper_get": _ = Task.Run(() => SendWallpaper(new[] { c })); break;
             case "text": Input.TypeText((string?)m["s"] ?? ""); break;
             case "key":
@@ -263,7 +266,7 @@ public sealed class Server : IAsyncDisposable
         Log.Write($"Подключился: {c.Name} ({(c.IsLocal ? "USB" : "Wi-Fi")})");
         ClientsChanged?.Invoke();
         // now — часы ПК (Unix-мс): телефон по ним считает, сколько прошло с отметки позиции трека, не доверяя своим часам.
-        await c.SendAsync(new { t = "welcome", name = Environment.MachineName, version = AppVersion.Text, tid = c.TokenId, now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), coverLookup = _cfg.CoverLookup, autoOpen = _cfg.AutoOpen, lyricsLookup = _cfg.LyricsLookup, yandex = Yandex.IsConnected }); // версия из сборки (csproj), не вписанная руками
+        await c.SendAsync(new { t = "welcome", name = Environment.MachineName, version = AppVersion.Text, tid = c.TokenId, now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), coverLookup = _cfg.CoverLookup, autoOpen = _cfg.AutoOpen, lyricsLookup = _cfg.LyricsLookup, yandex = Yandex.IsConnected, analyzer = true }); // версия из сборки (csproj), не вписанная руками
         await c.SendAsync(new { t = "tiles", tiles = _cfg.Tiles });
         _ = Task.Run(() => SendWallpaper(new[] { c }));
     }
@@ -317,6 +320,7 @@ public sealed class Server : IAsyncDisposable
             if (on && !_spectrumOn) RetargetSpectrum(); // открыли «Медиа» — сначала найти плеер, потом открыть захват
             _spectrumOn = on;
             _spectrum.SetListening(on);
+            _spectrum.SetAnalyzer(AnalyzerListening(_clients.Keys.Select(c => (c.Authed, c.MediaOn, c.AnalyzerOn))));
         }
     }
     readonly object _spectrumLock = new();
@@ -380,19 +384,68 @@ public sealed class Server : IAsyncDisposable
         _spectrum.SetTarget(pid);
     }
 
-    /// <summary>Готовые 40 полос от таймера эквалайзера → всем «Медиа»-телефонам. Таймер никогда не ждёт сеть.</summary>
-    void PublishSpectrum(byte[] bands)
+    /// <summary>Анализатор считаем, только если хоть один вошедший «Медиа»-телефон открыл его страницу.</summary>
+    internal static bool AnalyzerListening(IEnumerable<(bool Authed, bool MediaOn, bool AnalyzerOn)> clients)
+        => clients.Any(c => c.Authed && c.MediaOn && c.AnalyzerOn);
+
+    /// <summary>Спектр (и стерео-поля, если телефону они нужны). l/r — по 40 полос, pk — пики, clip — перегруз.</summary>
+    internal static object SpecMessage(SpecFrame f, bool withStereo)
     {
-        var msg = new { t = "spec", b = Convert.ToBase64String(bands) };
+        if (withStereo && f.Stereo is { } s)
+            return new
+            {
+                t = "spec",
+                b = Convert.ToBase64String(f.B ?? []),
+                l = Convert.ToBase64String(s.L),
+                r = Convert.ToBase64String(s.R),
+                pk = new[] { (int)s.PeakL, (int)s.PeakR },
+                clip = new[] { s.ClipL ? 1 : 0, s.ClipR ? 1 : 0 },
+                bal = Math.Round((double)s.Balance, 2),
+                wid = Math.Round((double)s.Width, 2),
+            };
+        return new { t = "spec", b = Convert.ToBase64String(f.B ?? []) };
+    }
+
+    internal static object LoudMessage(LoudInfo l) => new { t = "loud", v = l.Lufs is { } v ? Math.Round(v, 1) : (double?)null };
+
+    internal static object TempoMessage(TempoEstimate t) => new
+    {
+        t = "tempo",
+        bpm = t.Bpm is { } b ? Math.Round(b, 1) : (double?)null,
+        conf = Math.Round(t.Conf, 2),
+        phase = Math.Round(t.Phase, 2),
+        beat = t.Beat,
+    };
+
+    /// <summary>Что отправить одному «Медиа»-телефону за этот кадр. Droppable — можно пропустить, если прошлый spec ещё уходит.</summary>
+    internal static List<(object Msg, bool Droppable)> MessagesFor(SpecFrame f, bool analyzerOn)
+    {
+        var list = new List<(object, bool)>();
+        if (f.B != null) list.Add((SpecMessage(f, analyzerOn && f.Stereo != null), true));
+        if (analyzerOn)
+        {
+            if (f.Loud is { } l) list.Add((LoudMessage(l), false));
+            if (f.Tempo is { } t) list.Add((TempoMessage(t), false));
+        }
+        return list;
+    }
+
+    /// <summary>Кадр от таймера эквалайзера → всем «Медиа»-телефонам. Таймер никогда не ждёт сеть.</summary>
+    void PublishFrame(SpecFrame f)
+    {
         foreach (var c in _clients.Keys)
         {
             if (!c.Authed || !c.MediaOn) continue;
-            if (Interlocked.Exchange(ref c.SpecBusy, 1) == 1) continue; // прошлый кадр ещё уходит — этот пропускаем
-            _ = Task.Run(async () =>
+            foreach (var (msg, droppable) in MessagesFor(f, c.AnalyzerOn))
             {
-                try { await c.SendAsync(msg); }
-                finally { Volatile.Write(ref c.SpecBusy, 0); }
-            });
+                if (!droppable) { _ = Task.Run(() => c.SendAsync(msg)); continue; } // loud/tempo редкие — не пропускаем
+                if (Interlocked.Exchange(ref c.SpecBusy, 1) == 1) continue;         // прошлый spec ещё уходит — этот пропускаем
+                _ = Task.Run(async () =>
+                {
+                    try { await c.SendAsync(msg); }
+                    finally { Volatile.Write(ref c.SpecBusy, 0); }
+                });
+            }
         }
     }
 
