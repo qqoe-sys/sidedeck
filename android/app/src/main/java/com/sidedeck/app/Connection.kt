@@ -2,6 +2,7 @@ package com.sidedeck.app
 
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -132,6 +133,7 @@ data class UiState(
     val lyrics: Lyrics? = null,       // текст песни от ПК (для какого трека — в lyrics.artKey)
     val trackInfo: TrackInfo? = null, // сведения о треке для кнопки (i)
     val lyricsLookup: Boolean? = null, // «текст песен и сведения о треке» на ПК; null — ПК старый
+    val analyzer: Boolean? = null,     // умеет ли ПК слать данные анализатора (welcome.analyzer); null — ПК старый
     val yandex: Boolean? = null,       // подключён ли на ПК аккаунт Яндекс Музыки (для честной подписи в настройках)
 )
 
@@ -188,6 +190,18 @@ class Connection(private val ctx: Context, private val scope: CoroutineScope) {
     /** Спектр для эквалайзера (40 полос 0..255), ~30 раз/с. Отдельно от state, чтобы не перерисовывать весь экран. */
     private val _spectrum = MutableStateFlow<ByteArray?>(null)
     val spectrum: StateFlow<ByteArray?> = _spectrum.asStateFlow()
+
+    /** Стерео-анализатор (полосы L/R, пики, перегруз), ~30 раз/с — только пока ПК шлёт его. */
+    private val _analyzer = MutableStateFlow<StereoFrame?>(null)
+    val analyzer: StateFlow<StereoFrame?> = _analyzer.asStateFlow()
+
+    /** Громкость в LUFS, раз в 250 мс. */
+    private val _loud = MutableStateFlow<LoudSample?>(null)
+    val loud: StateFlow<LoudSample?> = _loud.asStateFlow()
+
+    /** Темп трека, раз в 1 с. */
+    private val _tempo = MutableStateFlow<TempoMsg?>(null)
+    val tempo: StateFlow<TempoMsg?> = _tempo.asStateFlow()
 
     /** Разница часов: время ПК минус время телефона (мс), из welcome.now. Нужна для бегущей позиции трека. */
     @Volatile var pcClockOffsetMs = 0L
@@ -296,6 +310,7 @@ class Connection(private val ctx: Context, private val scope: CoroutineScope) {
         frames.clear()
         _frameTick.update { it + 1 }
         _spectrum.value = null
+        clearAnalyzer()
         _state.value = UiState()
     }
 
@@ -324,7 +339,8 @@ class Connection(private val ctx: Context, private val scope: CoroutineScope) {
                 val auto = if (m.has("autoOpen") && !m.isNull("autoOpen")) m.optBoolean("autoOpen") else null
                 _state.update {
                     it.copy(link = LinkState.Connected, pcName = m.optString("name"), error = null, coverLookup = cover, autoOpen = auto,
-                        lyricsLookup = optBool(m, "lyricsLookup"), yandex = optBool(m, "yandex"))
+                        lyricsLookup = optBool(m, "lyricsLookup"), yandex = optBool(m, "yandex"),
+                        analyzer = optBool(m, "analyzer"))
                 }
             }
             // ПК поменял переключатели сам (подключили/отключили Яндекс в трее).
@@ -344,7 +360,13 @@ class Connection(private val ctx: Context, private val scope: CoroutineScope) {
                 // Каждый кадр — новый массив: StateFlow сравнивает массивы по ссылке, тот же объект не дал бы обновления.
                 val b = runCatching { android.util.Base64.decode(m.optString("b"), 0) }.getOrNull()
                 if (b != null && b.isNotEmpty()) _spectrum.value = b
+                // Поля анализатора есть только у нового ПК и только когда он включён; без l и r — как раньше.
+                if (m.has("l") && m.has("r")) parseStereo(m)?.let { _analyzer.value = it }
             }
+            "loud" -> _loud.value = LoudSample(if (m.isNull("v")) null else m.optDouble("v").toFloat())
+            "tempo" -> _tempo.value = TempoMsg(
+                if (!m.has("bpm") || m.isNull("bpm")) null else m.optDouble("bpm").toFloat(),
+                m.optDouble("conf").toFloat(), m.optDouble("phase").toFloat(), m.optInt("beat"), SystemClock.elapsedRealtime())
             "art" -> {
                 val key = m.optString("artKey")
                 val hq = m.optBoolean("hq")
@@ -459,6 +481,30 @@ class Connection(private val ctx: Context, private val scope: CoroutineScope) {
     fun mediaOn(on: Boolean) {
         send(JSONObject().put("t", "mediaOn").put("on", on))
         if (!on) _spectrum.value = null
+    }
+
+    /** Включить/выключить анализатор на ПК (нужен, только пока открыта страница анализатора без текста песни). */
+    fun analyzerOn(on: Boolean) {
+        send(JSONObject().put("t", "analyzer").put("on", on))
+        if (!on) clearAnalyzer()
+    }
+
+    private fun clearAnalyzer() {
+        _analyzer.value = null
+        _loud.value = null
+        _tempo.value = null
+    }
+
+    /** Кадр анализатора из сообщения spec; null — если полосы не разобрались. pk/clip нет в сообщении — 0/false. */
+    private fun parseStereo(m: JSONObject): StereoFrame? {
+        val l = runCatching { android.util.Base64.decode(m.optString("l"), 0) }.getOrNull()
+        val r = runCatching { android.util.Base64.decode(m.optString("r"), 0) }.getOrNull()
+        if (l == null || r == null || l.isEmpty() || r.isEmpty()) return null
+        val pk = m.optJSONArray("pk")
+        val clip = m.optJSONArray("clip")
+        return StereoFrame(l, r, pk?.optInt(0, 0) ?: 0, pk?.optInt(1, 0) ?: 0,
+            (clip?.optInt(0, 0) ?: 0) != 0, (clip?.optInt(1, 0) ?: 0) != 0,
+            m.optDouble("bal", 0.0).toFloat(), m.optDouble("wid", 0.0).toFloat())
     }
 
     /** Искать ли обложки в интернете (ПК запомнит); локально меняем сразу, не дожидаясь ответа. */
