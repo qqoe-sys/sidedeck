@@ -62,11 +62,14 @@ import com.sidedeck.app.Connection
 import com.sidedeck.app.MediaInfo
 import com.sidedeck.app.UiState
 import com.sidedeck.app.positionNow
+import com.sidedeck.app.lyricsFor
+import androidx.compose.animation.Crossfade
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
 /**
- * Медиа: листалка из двух страниц — «Плеер» (PlayerPage) и «Анализатор» (пока заглушка AnalyzerStubPage),
+ * Медиа: листалка из двух страниц — «Плеер» (PlayerPage) и «Текст песни» (LyricsPage; без текста — анализатор,
+ * пока заглушка AnalyzerStubPage),
  * под карточкой точки страниц. Здесь же то, что относится ко всему экрану «Медиа» (спектр с ПК).
  * cover — уже раскодированная обложка (её же рисует фон, см. App.kt и CoverAccent.kt).
  * vinyl — показывать виниловую пластинку за обложкой (переключатель «Винил» в шестерёнке).
@@ -82,9 +85,19 @@ fun MediaMode(
     val pager = rememberPagerState { 2 }
     val onPageNow by rememberUpdatedState(onPage)
     LaunchedEffect(pager) { snapshotFlow { pager.currentPage }.collect { onPageNow(it) } }
+    val accent by animateColorAsState(cover?.accent ?: DefaultAccent, tween(600), label = "pageAccent")
     Box(Modifier.fillMaxSize()) {
         HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
-            if (page == 0) PlayerPage(state, conn, cover, bassGlow, bassPulse, vinyl) else AnalyzerStubPage()
+            if (page == 0) PlayerPage(state, conn, cover, bassGlow, bassPulse, vinyl)
+            else {
+                // Стр. 2: текст песни, если ПК нашёл его для ЭТОГО трека; иначе (ищется, нет, поиск выключен,
+                // старый ПК) — анализатор. Текст пришёл — плавный переход.
+                val lines = lyricsFor(state.media, state.lyrics)
+                Crossfade(lines, animationSpec = tween(400), label = "page2") { ls ->
+                    if (ls != null) LyricsPage(state.media, ls, conn, cover, accent, active = pager.currentPage == 1)
+                    else AnalyzerStubPage()
+                }
+            }
         }
         // Точки страниц: снизу по центру, ровно посередине промежутка под карточкой (меньший из её нижних
         // отступов), поэтому ползунок громкости они не закрывают. Отступ считается из тех же констант, что
@@ -95,7 +108,6 @@ fun MediaMode(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val accent by animateColorAsState(cover?.accent ?: DefaultAccent, tween(600), label = "dotAccent")
             repeat(2) { i ->
                 val active = pager.currentPage == i
                 Box(Modifier.size(if (active) DOT_ACTIVE else 6.dp).background(if (active) accent else Glass.TextFaint, CircleShape))
@@ -132,14 +144,14 @@ private fun AnalyzerStubPage() {
  * а остальное взяли шириной (справа от обложки места хватает).
  * Вертикально сверху 66 dp — и кнопки (до 58), и часы помещаются над карточкой.
  */
-private class CardInsets(val start: Dp, val end: Dp, val top: Dp, val bottom: Dp) {
+internal class CardInsets(val start: Dp, val end: Dp, val top: Dp, val bottom: Dp) {
     companion object {
         val Landscape = CardInsets(start = 66.dp, end = 44.dp, top = 50.dp, bottom = 12.dp)
         val Portrait = CardInsets(start = 16.dp, end = 16.dp, top = 66.dp, bottom = 16.dp)
     }
 }
 
-private fun Modifier.cardPadding(i: CardInsets) = padding(start = i.start, end = i.end, top = i.top, bottom = i.bottom)
+internal fun Modifier.cardPadding(i: CardInsets) = padding(start = i.start, end = i.end, top = i.top, bottom = i.bottom)
 
 /** Диаметр активной точки страниц (неактивная — 6 dp). */
 private val DOT_ACTIVE = 8.dp
