@@ -54,6 +54,7 @@ public class AudioMetersTests
     }
     [Fact] public void Lufs_OldBlocksLeaveWindow() {  // громко 3 с, потом 3 с тишины → окно 3 с видит только тишину
         var lu = new Loudness(48000); var s = Sine(1000, 48000 * 3, amp: 0.5); lu.Push(s, s);
-        lu.Push(new float[48000 * 3], new float[48000 * 3]); Assert.Null(lu.ShortTermLufs());
+        // 3,1 с, а не 3: хвост K-фильтра звенит в первом блоке тишины, и он должен выйти из кольца.
+        lu.Push(new float[48000 * 31 / 10], new float[48000 * 31 / 10]); Assert.Null(lu.ShortTermLufs());
     }
 }
