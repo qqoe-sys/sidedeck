@@ -264,7 +264,7 @@ private class SilkRenderer(initial: IntArray) : TextureView.SurfaceTextureListen
         GLES20.glBindAttribLocation(prog, 0, "aPos")
         GLES20.glLinkProgram(prog)
         GLES20.glGetProgramiv(prog, GLES20.GL_LINK_STATUS, tmp, 0)
-        if (tmp[0] == 0) { fail("link: " + GLES20.glGetProgramInfoLog(prog)); return false }
+        if (tmp[0] == 0) { fail("link: " + GLES20.glGetProgramInfoLog(prog), gl = true); return false }
         GLES20.glUseProgram(prog) // программа одна — включаем один раз
         uRes = GLES20.glGetUniformLocation(prog, "uRes")
         uTime = GLES20.glGetUniformLocation(prog, "uTime")
@@ -272,7 +272,7 @@ private class SilkRenderer(initial: IntArray) : TextureView.SurfaceTextureListen
         GLES20.glEnableVertexAttribArray(0)
         GLES20.glVertexAttribPointer(0, 2, GLES20.GL_FLOAT, false, 0, tri)
         val err = GLES20.glGetError()
-        if (err != GLES20.GL_NO_ERROR) { fail("GL 0x" + Integer.toHexString(err)); return false }
+        if (err != GLES20.GL_NO_ERROR) { fail("uniform/attrib", gl = true, glErr = err); return false }
         programReady = true
         return true
     }
@@ -283,7 +283,7 @@ private class SilkRenderer(initial: IntArray) : TextureView.SurfaceTextureListen
         GLES20.glCompileShader(sh)
         GLES20.glGetShaderiv(sh, GLES20.GL_COMPILE_STATUS, tmp, 0)
         if (tmp[0] != 0) return sh
-        fail("shader: " + GLES20.glGetShaderInfoLog(sh))
+        fail("shader: " + GLES20.glGetShaderInfoLog(sh), gl = true)
         return null
     }
 
@@ -332,9 +332,16 @@ private class SilkRenderer(initial: IntArray) : TextureView.SurfaceTextureListen
         if (!EGL14.eglSwapBuffers(display, surface)) fail("eglSwapBuffers")
     }
 
-    /** Любая ошибка OpenGL: пишем в лог, закрываем всё и просим интерфейс показать обычную обложку. */
-    private fun fail(what: String) {
-        Log.e(TAG, "Шёлк: OpenGL не работает ($what, EGL 0x${Integer.toHexString(EGL14.eglGetError())})")
+    /**
+     * Любая ошибка OpenGL: пишем в лог, закрываем всё и просим интерфейс показать обычную обложку.
+     * gl = true — сбой самого OpenGL ES (шейдер, программа): тогда к тексту (там уже журнал компилятора)
+     * добавляем код glGetError (или уже прочитанный glErr — второй вызов glGetError вернул бы 0).
+     * Иначе — сбой EGL (окно, контекст): там полезен код eglGetError.
+     * Если шёлк не заработает на телефоне, эта строка в logcat — единственная подсказка, почему.
+     */
+    private fun fail(what: String, gl: Boolean = false, glErr: Int = if (gl) GLES20.glGetError() else 0) {
+        val code = if (gl) "GL 0x${Integer.toHexString(glErr)}" else "EGL 0x${Integer.toHexString(EGL14.eglGetError())}"
+        Log.e(TAG, "Шёлк: OpenGL не работает ($what, $code)")
         teardown()
         thread.quitSafely()
         main.post { if (!released) onFailed() }

@@ -102,3 +102,17 @@ fun vinylAngleStep(angle: Float, speed: Float, dtSec: Float): Float {
 }
 
 fun nowPlayingLabel(playing: Boolean): String = if (playing) "СЕЙЧАС ИГРАЕТ" else "ПАУЗА"
+
+/** Что рисует фон «Медиа»: обычный фон приложения, живой шёлк или размытую обложку. */
+enum class BackdropMode { Fallback, Silk, Blur }
+
+/**
+ * Какой фон показать. Обложки нет — обычный фон. Есть и включён «Живой фон», а OpenGL не отказал — шёлк.
+ * Иначе — размытая обложка. Смена РЕЖИМА — повод для перекрёстного затухания; смена трека внутри шёлка — нет
+ * (тот же шёлк просто перетекает в новые цвета, см. MediaBackdrop).
+ */
+fun backdropMode(hasCover: Boolean, silkOn: Boolean, glFailed: Boolean): BackdropMode = when {
+    !hasCover -> BackdropMode.Fallback
+    silkOn && !glFailed -> BackdropMode.Silk
+    else -> BackdropMode.Blur
+}

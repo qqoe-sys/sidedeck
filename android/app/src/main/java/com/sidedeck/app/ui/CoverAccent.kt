@@ -6,7 +6,6 @@ import android.os.Build
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -20,6 +19,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
@@ -29,6 +29,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.ColorUtils
 import androidx.palette.graphics.Palette
+import com.sidedeck.app.BackdropMode
+import com.sidedeck.app.backdropMode
 import com.sidedeck.app.silkColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -127,44 +129,55 @@ private fun veilFor(small: Bitmap): Float {
     return 0.45f + 0.15f * t
 }
 
-/** Что сейчас показывает фон «Медиа»: обложку (может не быть) и режим — живой шёлк или размытая картинка. */
-private data class BackdropState(val cover: Cover?, val silk: Boolean)
-
 /**
- * Фон экрана «Медиа», смена — перекрёстным затуханием 600 мс. Нет обложки — обычный фон приложения (fallback).
+ * Фон экрана «Медиа». Нет обложки — обычный фон приложения (fallback).
  * - silk = true (переключатель «Живой фон»): переливающийся «шёлк» в цветах обложки (OpenGL, см. SilkBackground)
- *   + вуаль вдвое слабее обычной (шёлк и так тёмный). При смене трека шёлк НЕ пересоздаётся: тот же рисовальщик
- *   получает новые цвета и сам плавно перетекает в них за 1 с.
+ *   + вуаль вдвое слабее обычной (шёлк и так тёмный). При смене трека шёлк НЕ пересоздаётся и НЕ мигает: тот же
+ *   рисовальщик получает новые цвета и сам плавно перетекает в них за 1 с.
  * - иначе (или если OpenGL на этом телефоне не завёлся) — размытая обложка + тёмная вуаль 45–60% (по яркости обложки).
  *   Android 12+: настоящее размытие blur(48.dp) маленькой копии. Ниже размытия нет — берём копию 24 px и
  *   растягиваем на весь экран с билинейным сглаживанием (FilterQuality.Low): получается то же «мыло», бесплатно.
+ * Смена режима (шёлк ↔ размытая обложка ↔ обычный фон) и смена картинки у размытой обложки — перекрёстным
+ * затуханием 600 мс.
  * playing — играет ли трек: на паузе шёлк замирает и не тратит батарею.
  */
-@OptIn(androidx.compose.animation.ExperimentalAnimationApi::class) // Crossfade с contentKey у Transition — пока «экспериментальный»
 @Composable
 fun MediaBackdrop(cover: Cover?, silk: Boolean, playing: Boolean, fallback: @Composable () -> Unit) {
     // OpenGL отказал один раз — дальше до ухода с экрана не пробуем (remember переживает смену трека).
     var glFailed by remember { mutableStateOf(false) }
     // Содержимое Crossfade может быть «старым» замыканием — читаем «играет» через State, чтобы оно всегда было свежим.
     val playingNow by rememberUpdatedState(playing)
-    // contentKey есть только у Crossfade-расширения перехода (Transition), поэтому переход создаём сами.
-    updateTransition(BackdropState(cover, silk && !glFailed), label = "mediaBackdrop").Crossfade(
-        animationSpec = tween(600),
-        // Ключ содержимого: в режиме шёлка он один на все треки — Crossfade не меняет фон, а отдаёт новое
-        // состояние (с новой обложкой) тому же SilkBackground. У размытой обложки ключ — сама обложка.
-        contentKey = { st -> if (st.cover == null) null else if (st.silk) SILK_KEY else st.cover },
-    ) { st ->
-        val c = st.cover
-        if (c == null) fallback()
-        else if (st.silk) Box(Modifier.fillMaxSize()) {
-            SilkBackground(c.silk, playingNow, Modifier.fillMaxSize(), onGlFailed = { glFailed = true })
-            val veil by animateFloatAsState(c.veil * 0.5f, tween(1000), label = "silkVeil")
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = veil)))
-        }
-        else Box(Modifier.fillMaxSize().background(Color(0xFF070A16))) {
-            val mod = if (Build.VERSION.SDK_INT >= 31) Modifier.fillMaxSize().blur(48.dp) else Modifier.fillMaxSize()
-            Image(c.backdrop, null, mod, contentScale = ContentScale.Crop, filterQuality = FilterQuality.Low)
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = c.veil)))
+    // Последняя НЕпустая обложка (тот же приём, что у rememberUpdatedState: State обновляется при каждой
+    // перекомпоновке). Шёлк берёт цвета отсюда: так он видит самую свежую обложку, а если обложка пропала
+    // и шёлк ещё 600 мс тает поверх обычного фона, ему всё равно есть что рисовать (null не придёт).
+    val silkCover = remember { mutableStateOf(cover) }
+    if (cover != null) silkCover.value = cover
+    // Ключ для Crossfade. Важно: Crossfade сравнивает ключи на равенство, и пока ключ тот же, ничего не
+    // перерисовывает «с нуля». В режиме шёлка ключ один на все треки (SILK_KEY) — смена трека или замена
+    // картинки Windows на обложку 1000 px НЕ запускает затухание: тот же SilkBackground остаётся полностью
+    // видимым и только перетекает в новые цвета. У размытой обложки ключ — сама обложка (Cover сравнивается
+    // как объект: новая картинка = новый ключ), там это настоящее затухание одной картинки в другую.
+    val key: Any? = when (backdropMode(cover != null, silk, glFailed)) {
+        BackdropMode.Fallback -> null
+        BackdropMode.Silk -> SILK_KEY
+        BackdropMode.Blur -> cover
+    }
+    Crossfade(key, animationSpec = tween(600), label = "mediaBackdrop") { k ->
+        when (k) {
+            null -> fallback()
+            SILK_KEY -> Box(Modifier.fillMaxSize()) {
+                val c = silkCover.value ?: return@Box // на деле не бывает: в шёлк попадаем только с обложкой
+                SilkBackground(c.silk, playingNow, Modifier.fillMaxSize(), onGlFailed = { glFailed = true })
+                // Вуаль плавно меняется 1 с. Значение читаем только в drawBehind (при рисовании), а не здесь:
+                // иначе каждый кадр анимации перекомпоновывал бы весь фон, а так — лишь перерисовывает слой.
+                val veil = animateFloatAsState(c.veil * 0.5f, tween(1000), label = "silkVeil")
+                Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = veil.value) })
+            }
+            is Cover -> Box(Modifier.fillMaxSize().background(Color(0xFF070A16))) {
+                val mod = if (Build.VERSION.SDK_INT >= 31) Modifier.fillMaxSize().blur(48.dp) else Modifier.fillMaxSize()
+                Image(k.backdrop, null, mod, contentScale = ContentScale.Crop, filterQuality = FilterQuality.Low)
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = k.veil)))
+            }
         }
     }
 }

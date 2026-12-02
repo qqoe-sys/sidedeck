@@ -56,4 +56,13 @@ class MediaStyleTest {
         assertEquals("The Album", parseAlbum("The Album"))
     }
     private fun hueDist(a: Float, b: Float) = ((a - b + 540f) % 360f) - 180f
+    @Test fun backdropMode_byCoverSilkAndGl() {
+        // Нет обложки — всегда обычный фон, что бы ни было включено.
+        assertEquals(BackdropMode.Fallback, backdropMode(hasCover = false, silkOn = true, glFailed = false))
+        assertEquals(BackdropMode.Fallback, backdropMode(hasCover = false, silkOn = false, glFailed = true))
+        assertEquals(BackdropMode.Silk, backdropMode(hasCover = true, silkOn = true, glFailed = false))
+        // Шёлк выключен или OpenGL отказал — размытая обложка.
+        assertEquals(BackdropMode.Blur, backdropMode(hasCover = true, silkOn = false, glFailed = false))
+        assertEquals(BackdropMode.Blur, backdropMode(hasCover = true, silkOn = true, glFailed = true))
+    }
 }

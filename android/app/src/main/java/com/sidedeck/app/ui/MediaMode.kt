@@ -66,7 +66,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
 /**
- * Медиа. Пока одна страница — «Плеер» (см. PlayerPage); здесь же то, что относится ко всему экрану «Медиа».
+ * Медиа: листалка из двух страниц — «Плеер» (PlayerPage) и «Анализатор» (пока заглушка AnalyzerStubPage),
+ * под карточкой точки страниц. Здесь же то, что относится ко всему экрану «Медиа» (спектр с ПК).
  * cover — уже раскодированная обложка (её же рисует фон, см. App.kt и CoverAccent.kt).
  * vinyl — показывать виниловую пластинку за обложкой (переключатель «Винил» в шестерёнке).
  */
@@ -85,17 +86,19 @@ fun MediaMode(
         HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
             if (page == 0) PlayerPage(state, conn, cover, bassGlow, bassPulse, vinyl) else AnalyzerStubPage()
         }
-        // Точки страниц: снизу по центру, в промежутке под карточкой (у неё внешний отступ снизу 12–16 dp),
-        // поэтому ползунок громкости они не закрывают.
+        // Точки страниц: снизу по центру, ровно посередине промежутка под карточкой (меньший из её нижних
+        // отступов), поэтому ползунок громкости они не закрывают. Отступ считается из тех же констант, что
+        // у карточки: поменяешь отступ карточки — точки сдвинутся сами и не наедут на неё.
+        val dotsGap = minOf(CardInsets.Landscape.bottom, CardInsets.Portrait.bottom)
         Row(
-            Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp),
+            Modifier.align(Alignment.BottomCenter).padding(bottom = (dotsGap - DOT_ACTIVE) / 2),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val accent by animateColorAsState(cover?.accent ?: DefaultAccent, tween(600), label = "dotAccent")
             repeat(2) { i ->
                 val active = pager.currentPage == i
-                Box(Modifier.size(if (active) 8.dp else 6.dp).background(if (active) accent else Glass.TextFaint, CircleShape))
+                Box(Modifier.size(if (active) DOT_ACTIVE else 6.dp).background(if (active) accent else Glass.TextFaint, CircleShape))
             }
         }
     }
@@ -104,12 +107,10 @@ fun MediaMode(
 /** Страница «Анализатор» — пока заглушка: стеклянная карточка во весь экран с подписью. */
 @Composable
 private fun AnalyzerStubPage() {
-    // Те же внешние отступы, что у карточки плеера: слева/сверху место под кнопки и часы.
+    // Те же внешние отступы, что у карточки плеера (CardInsets): слева/сверху место под кнопки и часы.
     BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout)) {
-        val landscape = maxWidth > maxHeight
-        val pad = if (landscape) Modifier.padding(start = 66.dp, end = 20.dp, top = 46.dp, bottom = 12.dp)
-        else Modifier.padding(start = 16.dp, end = 16.dp, top = 66.dp, bottom = 16.dp)
-        Box(Modifier.fillMaxSize().then(pad).glass(RoundedCornerShape(28.dp), fill = Color.White.copy(alpha = 0.08f)),
+        val insets = if (maxWidth > maxHeight) CardInsets.Landscape else CardInsets.Portrait
+        Box(Modifier.fillMaxSize().cardPadding(insets).glass(RoundedCornerShape(28.dp), fill = Color.White.copy(alpha = 0.08f)),
             contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("Анализатор", color = Glass.Text, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
@@ -118,6 +119,30 @@ private fun AnalyzerStubPage() {
         }
     }
 }
+
+/**
+ * Внешние отступы стеклянной карточки — общие для «Плеера» и «Анализатора», чтобы страницы совпадали.
+ * Горизонтально (низкий экран, Galaxy M21 ≈ 780×360 dp) карточка должна обойти:
+ * - кнопку «назад» слева (14 отступ + 44 кнопка) → start 66;
+ * - шестерёнку справа сверху (круг 44 dp, занимает 14…58 dp от правого и верхнего края). Угол карточки
+ *   скруглён радиусом 28: при end 44 и top 50 центр скругления в (72; 78) dp от угла экрана, до центра
+ *   шестерёнки (36; 36) ≈ 55 dp, а касание было бы при 28 + 22 = 50 — зазор ~5 dp;
+ * - пристыкованные часы сверху (их верх 8 dp, высота ~34, покачивание ±3) → низ ~45, top 50 даёт ~5 dp.
+ * Высоту бережём: она на M21 нужнее всего (кнопки и громкость), поэтому сдвинули вниз всего на 4 dp,
+ * а остальное взяли шириной (справа от обложки места хватает).
+ * Вертикально сверху 66 dp — и кнопки (до 58), и часы помещаются над карточкой.
+ */
+private class CardInsets(val start: Dp, val end: Dp, val top: Dp, val bottom: Dp) {
+    companion object {
+        val Landscape = CardInsets(start = 66.dp, end = 44.dp, top = 50.dp, bottom = 12.dp)
+        val Portrait = CardInsets(start = 16.dp, end = 16.dp, top = 66.dp, bottom = 16.dp)
+    }
+}
+
+private fun Modifier.cardPadding(i: CardInsets) = padding(start = i.start, end = i.end, top = i.top, bottom = i.bottom)
+
+/** Диаметр активной точки страниц (неактивная — 6 dp). */
+private val DOT_ACTIVE = 8.dp
 
 // Винил за обложкой: диаметр — 90% стороны обложки, выглядывает справа на 32% своего диаметра.
 // При 90% выезд «под обложку» на 0,4 диаметра (Vinyl.kt) прячет пластинку целиком: правый край
@@ -131,8 +156,8 @@ private const val VINYL_PEEK = 0.32f
  * Windows), кнопки и громкость; вертикально — обложка с винилом по центру сверху, остальное под ней.
  * Акцентный цвет берётся из обложки.
  *
- * Отступы карточки: слева/сверху — место под кнопки «назад» и шестерёнку (14 + 44 dp) и пристыкованные
- * часы, плюс отступ выреза камеры. Размер обложки считается так, чтобы справа (или снизу) осталось
+ * Отступы карточки (CardInsets): слева/сверху — место под кнопки «назад» и шестерёнку (14 + 44 dp) и
+ * пристыкованные часы, плюс отступ выреза камеры. Размер обложки считается так, чтобы справа (или снизу) осталось
  * место под кнопки и громкость.
  */
 @Composable
@@ -151,16 +176,17 @@ internal fun PlayerPage(state: UiState, conn: Connection, cover: Cover?, bassGlo
         val landscape = maxWidth > maxHeight
         val eqHeight = (if (landscape) maxHeight * 0.25f else maxHeight * 0.2f).coerceIn(56.dp, 170.dp)
         if (landscape) {
-            // Внешние отступы: слева кнопка «назад» (14 + 44 dp), сверху пристыкованные часы и шестерёнка.
-            // Внутренние: 18 по бокам, 12 сверху и снизу. Ниже — то, что остаётся под содержимое.
-            val contentW = maxWidth - (66 + 20 + 2 * 18).dp
-            val contentH = maxHeight - (46 + 12 + 2 * 12).dp
+            // Внешние отступы — CardInsets.Landscape. Внутренние: 18 по бокам, 12 сверху и снизу.
+            // Ниже — то, что остаётся под содержимое.
+            val out = CardInsets.Landscape
+            val contentW = maxWidth - out.start - out.end - (2 * 18).dp
+            val contentH = maxHeight - out.top - out.bottom - (2 * 12).dp
             // Справа нужно не меньше 360 dp: кнопки (200) + громкость с заметным ползунком.
             val infoMin = maxOf(360.dp, contentW * 0.5f)
             val coverSize = minOf(contentH, (contentW - 22.dp - infoMin) / (1f + peek)).coerceAtLeast(64.dp)
             // Низкий экран (Galaxy M21 горизонтально ~360 dp): название в одну строку, иначе не влезут кнопки.
             val titleLines = if (contentH < 320.dp) 1 else 2
-            PlayerCard(accent, Modifier.fillMaxSize().padding(start = 66.dp, end = 20.dp, top = 46.dp, bottom = 12.dp)) {
+            PlayerCard(accent, Modifier.fillMaxSize().cardPadding(out)) {
                 Row(
                     Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -171,12 +197,13 @@ internal fun PlayerPage(state: UiState, conn: Connection, cover: Cover?, bassGlo
                 }
             }
         } else {
-            // Сверху 66 dp: кнопки «назад»/шестерёнка (14 + 44) и пристыкованные часы.
-            val contentW = maxWidth - (16 + 16 + 2 * 16).dp
-            val contentH = maxHeight - (66 + 16 + 2 * 18).dp
+            // Внешние отступы — CardInsets.Portrait (сверху 66 dp: кнопки «назад»/шестерёнка и часы).
+            val out = CardInsets.Portrait
+            val contentW = maxWidth - out.start - out.end - (2 * 16).dp
+            val contentH = maxHeight - out.top - out.bottom - (2 * 18).dp
             // Под обложкой нужно ~410 dp: тексты, время, кнопки, громкость и хоть немного эквалайзера.
             val coverSize = minOf(contentW / (1f + peek), contentH * 0.40f, contentH - 410.dp).coerceAtLeast(80.dp)
-            PlayerCard(accent, Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 66.dp, bottom = 16.dp)) {
+            PlayerCard(accent, Modifier.fillMaxSize().cardPadding(out)) {
                 Column(
                     Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
