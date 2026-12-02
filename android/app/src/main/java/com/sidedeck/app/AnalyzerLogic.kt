@@ -38,6 +38,26 @@ fun beatNow(t: TempoMsg, nowMs: Long): BeatNow? {
     return BeatNow(beat, p - whole)
 }
 
+/**
+ * Новое сообщение о темпе, но без шага назад: оценка ПК дрожит на ±10–30 мс, и у границы доли точка могла
+ * вернуться на прошлую долю и вспыхнуть второй раз. Если новая оценка отстаёт от уже показанного меньше чем
+ * на пол-доли — продолжаем от показанного (сообщение пересобирается «на сейчас»); если опережает, или это
+ * настоящая смена (темпа не было, он потерян, скачок ≥ пол-доли) — берём новое как есть.
+ * Ноль перепутать нельзя: показанное «впереди» держится, пока оценка ПК его не догонит.
+ */
+fun rebaseTempo(shown: TempoMsg?, next: TempoMsg, nowMs: Long): TempoMsg {
+    val nb = next.bpm ?: return next
+    if (shown?.bpm == null) return next
+    val now = max(nowMs, next.atMs)
+    val s = beatNow(shown, now) ?: return next
+    val n = beatNow(next, now) ?: return next
+    // Разница в долях (новое − показанное), приведённая к (−2, 2] по кругу из 4 долей.
+    var d = (n.beat - s.beat) + (n.phase - s.phase)
+    d -= 4f * Math.round(d / 4f)
+    if (d < 0f && d > -0.5f) return TempoMsg(nb, next.conf, s.phase, s.beat, now)
+    return next
+}
+
 /** Кольцо последних значений громкости для графика: NaN — тишина, индекс 0 — самое старое. */
 class LoudHistory(val capacity: Int = 120) {
     private val buf = FloatArray(capacity)

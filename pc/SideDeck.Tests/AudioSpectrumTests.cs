@@ -295,6 +295,24 @@ public class AudioSpectrumTests
         Assert.NotEmpty(tempo);
         Assert.All(tempo, f => Assert.Null(f.Tempo!.Bpm));            // меньше 6 с нового звука — темпа ещё нет
     }
+    [Fact] public void NaNSamples_DoNotBreakFrames() {
+        var r = new Rig(); r.Spec.SetListening(true); r.Spec.SetAnalyzer(true);
+        var l = Sine(1000, 2048, amp: 0.5); var rr = Sine(1000, 2048, amp: 0.5);
+        l[100] = float.NaN; rr[200] = float.PositiveInfinity; // «плохой» пакет от плеера
+        r.Sources[0].PushStereo(l, rr); r.Spec.Tick();
+        // Следом обычные пакеты: метры не должны остаться отравленными.
+        for (int i = 0; i < 40; i++) { r.Now += 33; r.Sources[0].PushStereo(Sine(1000, 1584, amp: 0.5), Sine(1000, 1584, amp: 0.5)); r.Spec.Tick(); }
+        Assert.NotEmpty(r.Frames);
+        foreach (var f in r.Frames) {
+            var st = f.Stereo!;
+            Assert.True(float.IsFinite(st.Balance) && float.IsFinite(st.Width));
+            if (f.Loud?.Lufs is { } lu) Assert.True(double.IsFinite(lu));
+            if (f.Tempo is { } t) Assert.True(double.IsFinite(t.Conf) && double.IsFinite(t.Phase) && (t.Bpm is null || double.IsFinite(t.Bpm.Value)));
+            var json = System.Text.Json.JsonSerializer.Serialize(Server.MessagesFor(f, true).Select(m => m.Msg).ToList(), ConfigStore.Wire);
+            Assert.NotEmpty(json);
+        }
+        Assert.True(r.Frames[0].Stereo!.L.Max() > 100); // сигнал дошёл, а не обнулился целиком
+    }
     [Fact] public void AnalyzerOffAgain_StopsExtras() {
         var r = new Rig(); r.Spec.SetListening(true); r.Spec.SetAnalyzer(true); r.Spec.SetAnalyzer(false);
         r.Sources[0].Push(Sine(1000, 2048)); r.Spec.Tick(); Assert.Null(r.Frames.Last().Stereo);

@@ -268,7 +268,7 @@ internal fun LevelMeters(fs: AnalyzerFrameState, accent: Color, modifier: Modifi
                     val barW = size.width - 2 * lampR - 6.dp.toPx()
                     val g = 2f                                   // зазор между сегментами, px
                     val segW = (barW - (segs - 1) * g) / segs
-                    val hot = Color(0xFFFFC857)                  // жёлтый: громко (верхние ~15%)
+                    val hot = Color(0xFFFFC857)                  // жёлтый: громко (от 0,78 шкалы −70..0 дБ, ≈ −15 dBFS); красный — от 0,92 (≈ −5,6 dBFS)
                     val peakW = 2.dp.toPx()
                     val off = Color.White.copy(alpha = 0.12f)
                     onDrawBehind {

@@ -291,8 +291,21 @@ sealed class AudioSpectrum : IDisposable
         try { s.Dispose(); } catch { }
     }
 
+    /// <summary>Нечисловые отсчёты (NaN, ±∞) → 0. Копия делается, только если такие нашлись: обычный пакет не аллоцируется.</summary>
+    static float[] Finite(float[] a)
+    {
+        int bad = -1;
+        for (int i = 0; i < a.Length; i++) if (!float.IsFinite(a[i])) { bad = i; break; }
+        if (bad < 0) return a;
+        var c = (float[])a.Clone(); // чужой массив не трогаем
+        for (int i = bad; i < c.Length; i++) if (!float.IsFinite(c[i])) c[i] = 0;
+        return c;
+    }
+
     void OnSamples(float[] l, float[] r, int sampleRate)
     {
+        // Один NaN от плеера отравил бы пики, фильтры громкости и темп до тишины и ломал бы JSON (кадр spec не уходил бы).
+        l = Finite(l); r = Finite(r);
         long now = _now();
         lock (_data)
         {

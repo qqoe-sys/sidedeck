@@ -3,6 +3,8 @@ package com.sidedeck.app.ui
 import android.graphics.Bitmap
 import android.os.SystemClock
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,6 +35,7 @@ import com.sidedeck.app.analyzerShouldRun
 import com.sidedeck.app.clipLampOn
 import com.sidedeck.app.holdPeak
 import com.sidedeck.app.peakShown
+import com.sidedeck.app.rebaseTempo
 import com.sidedeck.app.spectroArgb
 import com.sidedeck.app.trackInfoFor
 import kotlinx.coroutines.channels.Channel
@@ -59,7 +62,8 @@ private const val TEMPO_STALE_MS = 3_000L     // темп старше 3 с — 
  * Почему телефон не греется (как в Equalizer.kt):
  *  - кадры с ПК (~30/с) пишутся в массивы AnalyzerFrameState, а не в Compose-состояние — экран не перекомпонуется;
  *  - каждый блок — свой слой (graphicsLayer) и читает счётчик кадров только в рисовании → перерисовывается один блок;
- *  - в кадре нет новых объектов: массивы, Bitmap спектрограммы, Path графика и кисти создаются один раз;
+ *  - тяжёлое (массивы, Bitmap спектрограммы, Path графика, кисти) создаётся один раз; в кадре остаются лишь
+ *    мелкие временные объекты (BeatNow, лямбда кадра) — их стоимость ничтожна;
  *  - цикл кадров спит, когда всё улеглось (тишина, пауза): столбики на нуле, пики упали, лампы погасли,
  *    спектрограмма пустая и темпа нет. Будит его только новый кадр или темп от ПК.
  *  Перекомпоновываются лишь два числа: громкость (4 раза/с) и темп (раз в секунду).
@@ -73,7 +77,7 @@ fun AnalyzerPage(state: UiState, conn: Connection, accent: Color, active: Boolea
     val on = analyzerShouldRun(rememberStreamOn(state.link), if (active) 1 else 0, hasLyrics = false)
     DisposableEffect(on) {
         if (on) conn.analyzerOn(true)
-        onDispose { conn.analyzerOn(false) }
+        onDispose { if (on) conn.analyzerOn(false) } // выключаем, только если включали: лишнего off не шлём
     }
 
     val fs = remember { AnalyzerFrameState() }
@@ -107,11 +111,19 @@ private fun LandscapeLayout(fs: AnalyzerFrameState, accent: Color, baseBpm: Int?
             LoudnessBlock(fs, accent, Modifier.weight(0.3f))
         }
         Spacer(Modifier.width(20.dp))
-        Column(Modifier.weight(0.38f).fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) {
-            TempoBlock(fs, accent, baseBpm, Modifier.fillMaxWidth())
-            LevelMeters(fs, accent, Modifier.fillMaxWidth())
-            BalanceBar(fs, accent, Modifier.fillMaxWidth())
-            WidthBar(fs, accent, Modifier.fillMaxWidth())
+        // Правая колонка: места ≈ 270 dp; при крупном шрифте блоки не должны обрезаться. Колонка не ниже
+        // доступной высоты (на обычном шрифте блоки разнесены SpaceBetween и не двигаются), а если не помещается —
+        // прокручивается. Прокрутка даёт бесконечную высоту, поэтому минимальную берём из BoxWithConstraints.
+        BoxWithConstraints(Modifier.weight(0.38f).fillMaxHeight()) {
+            Column(
+                Modifier.fillMaxWidth().heightIn(min = maxHeight).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                TempoBlock(fs, accent, baseBpm, Modifier.fillMaxWidth())
+                LevelMeters(fs, accent, Modifier.fillMaxWidth())
+                BalanceBar(fs, accent, Modifier.fillMaxWidth())
+                WidthBar(fs, accent, Modifier.fillMaxWidth())
+            }
         }
     }
 }
@@ -300,7 +312,9 @@ private suspend fun runAnalyzer(fs: AnalyzerFrameState, conn: Connection, on: Bo
     launch { conn.loud.drop(1).collect { s -> if (s != null) fs.addLoud(s.lufs) } }
     launch {
         conn.tempo.drop(1).collect { t ->
-            fs.tempo.value = t?.takeIf { SystemClock.elapsedRealtime() - it.atMs <= TEMPO_STALE_MS }
+            val now = SystemClock.elapsedRealtime()
+            // Доли не шагают назад: оценка ПК, отставшая меньше чем на пол-доли, не откатывает показанное.
+            fs.tempo.value = t?.takeIf { now - it.atMs <= TEMPO_STALE_MS }?.let { rebaseTempo(fs.tempo.value, it, now) }
             wake.trySend(Unit)
         }
     }
