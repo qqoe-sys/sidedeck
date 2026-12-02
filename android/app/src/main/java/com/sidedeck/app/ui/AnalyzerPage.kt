@@ -35,7 +35,6 @@ import com.sidedeck.app.analyzerShouldRun
 import com.sidedeck.app.clipLampOn
 import com.sidedeck.app.holdPeak
 import com.sidedeck.app.peakShown
-import com.sidedeck.app.rebaseTempo
 import com.sidedeck.app.spectroArgb
 import com.sidedeck.app.trackInfoFor
 import kotlinx.coroutines.channels.Channel
@@ -207,6 +206,7 @@ internal class AnalyzerFrameState {
     val loudTick = mutableIntStateOf(0)    // новая точка громкости (4 раза/с)
     val loud = mutableStateOf<Float?>(null)     // число LUFS под графиком — Compose-состояние, 4 раза/с
     val tempo = mutableStateOf<TempoMsg?>(null) // последний свежий темп — раз в 1 с
+    var shownBeatPos = Float.NaN                // показанное положение в такте (доли 0..4), NaN — темпа нет; пишет рисование точек
 
     /** Всё в ноль: страница (пере)открылась — старые данные не показываем. */
     fun reset() {
@@ -217,7 +217,7 @@ internal class AnalyzerFrameState {
         lastPacketNs = 0L
         history.clear()
         bitmap.eraseColor(0); col = 0; blankCols = SPECTRO_COLS; colAcc = 0f
-        loud.value = null; tempo.value = null
+        loud.value = null; tempo.value = null; shownBeatPos = Float.NaN
         tick.intValue++; spectroTick.intValue++; loudTick.intValue++
     }
 
@@ -312,9 +312,7 @@ private suspend fun runAnalyzer(fs: AnalyzerFrameState, conn: Connection, on: Bo
     launch { conn.loud.drop(1).collect { s -> if (s != null) fs.addLoud(s.lufs) } }
     launch {
         conn.tempo.drop(1).collect { t ->
-            val now = SystemClock.elapsedRealtime()
-            // Доли не шагают назад: оценка ПК, отставшая меньше чем на пол-доли, не откатывает показанное.
-            fs.tempo.value = t?.takeIf { now - it.atMs <= TEMPO_STALE_MS }?.let { rebaseTempo(fs.tempo.value, it, now) }
+            fs.tempo.value = t?.takeIf { SystemClock.elapsedRealtime() - it.atMs <= TEMPO_STALE_MS }
             wake.trySend(Unit)
         }
     }

@@ -26,7 +26,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.sidedeck.app.beatNow
+import com.sidedeck.app.beatPos
+import com.sidedeck.app.holdBeatPos
 import com.sidedeck.app.clipLampOn
 import com.sidedeck.app.formatLufs
 import com.sidedeck.app.lufsToUnit
@@ -210,7 +211,7 @@ private fun TempoNumber(fs: AnalyzerFrameState) {
 }
 
 /**
- * Точки долей: текущая (beatNow — продолжаем отсчёт ПК по часам телефона) вспыхивает к началу доли
+ * Точки долей: текущая (beatPos/holdBeatPos — отсчёт ПК по часам телефона, не шагая назад) вспыхивает к началу доли
  * и гаснет к её концу (альфа 1 − phase); под ними тонкая полоса уверенности темпа.
  */
 @Composable
@@ -228,11 +229,17 @@ private fun BeatDots(fs: AnalyzerFrameState, accent: Color, modifier: Modifier) 
             onDrawBehind {
                 tick.intValue // подписка на кадры (цикл не спит, пока есть темп)
                 val t = fs.tempo.value
-                val bn = if (t != null) beatNow(t, SystemClock.elapsedRealtime()) else null
+                // Положение в такте: оценка ПК по часам телефона, но без шага назад (holdBeatPos). Без аллокаций.
+                val pos = holdBeatPos(if (t != null) beatPos(t, SystemClock.elapsedRealtime()) else Float.NaN, fs.shownBeatPos)
+                fs.shownBeatPos = pos
+                val has = !pos.isNaN()
+                val whole = if (has) kotlin.math.floor(pos) else 0f
+                val curBeat = whole.toInt() and 3
+                val curPhase = pos - whole
                 for (k in 0 until 4) {
                     val c = Offset(r * 1.4f + k * gap, cy)
-                    if (bn != null && bn.beat == k) {
-                        val a = 1f - bn.phase
+                    if (has && curBeat == k) {
+                        val a = 1f - curPhase
                         drawCircle(accent, radius = r * (1f + 0.35f * a), center = c, alpha = 0.45f + 0.55f * a)
                     } else drawCircle(dim, radius = r, center = c)
                 }

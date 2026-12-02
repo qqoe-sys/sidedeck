@@ -39,23 +39,28 @@ fun beatNow(t: TempoMsg, nowMs: Long): BeatNow? {
 }
 
 /**
- * Новое сообщение о темпе, но без шага назад: оценка ПК дрожит на ±10–30 мс, и у границы доли точка могла
- * вернуться на прошлую долю и вспыхнуть второй раз. Если новая оценка отстаёт от уже показанного меньше чем
- * на пол-доли — продолжаем от показанного (сообщение пересобирается «на сейчас»); если опережает, или это
- * настоящая смена (темпа не было, он потерян, скачок ≥ пол-доли) — берём новое как есть.
- * Ноль перепутать нельзя: показанное «впереди» держится, пока оценка ПК его не догонит.
+ * Непрерывное положение в такте, в долях: beat + phase, по кругу 0..4 (NaN — темпа нет). Без аллокаций —
+ * годится для кадра. Часы «назад» считаются нулём, как в beatNow.
  */
-fun rebaseTempo(shown: TempoMsg?, next: TempoMsg, nowMs: Long): TempoMsg {
-    val nb = next.bpm ?: return next
-    if (shown?.bpm == null) return next
-    val now = max(nowMs, next.atMs)
-    val s = beatNow(shown, now) ?: return next
-    val n = beatNow(next, now) ?: return next
-    // Разница в долях (новое − показанное), приведённая к (−2, 2] по кругу из 4 долей.
-    var d = (n.beat - s.beat) + (n.phase - s.phase)
-    d -= 4f * Math.round(d / 4f)
-    if (d < 0f && d > -0.5f) return TempoMsg(nb, next.conf, s.phase, s.beat, now)
-    return next
+fun beatPos(t: TempoMsg, nowMs: Long): Float {
+    val bpm = t.bpm ?: return Float.NaN
+    val dt = max(0L, nowMs - t.atMs)
+    val p = (t.beat + t.phase + dt / 1000f * bpm / 60f) % 4f
+    return if (p < 0f) p + 4f else p
+}
+
+/**
+ * Что показать: оценка ПК (pc) дрожит на ±10–30 мс, и у границы доли точка могла вернуться на прошлую долю
+ * и вспыхнуть второй раз. Если pc отстала от уже показанного (last) меньше чем на пол-доли — точки стоят
+ * на месте, пока экстраполяция ПК их не догонит, и дальше идут ровно по ней (постоянного сдвига нет).
+ * Отстала на ≥ пол-доли, опережает, показанного нет (NaN) или темп потерян (pc NaN) — берём pc сразу.
+ * Положения по кругу из 4 долей: разность — через кратчайшую со знаком.
+ */
+fun holdBeatPos(pc: Float, last: Float): Float {
+    if (pc.isNaN() || last.isNaN()) return pc
+    var d = pc - last
+    d -= 4f * Math.round(d / 4f) // в (−2, 2]
+    return if (d < 0f && d > -0.5f) last else pc
 }
 
 /** Кольцо последних значений громкости для графика: NaN — тишина, индекс 0 — самое старое. */
