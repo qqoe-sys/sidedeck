@@ -9,7 +9,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>SideDeck</AssemblyName>
     <RootNamespace>SideDeck.Pc</RootNamespace>
-    <Version>0.11.0</Version>
+    <Version>0.12.0</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- Иконка exe (Проводник, «Пуск», панель задач). Рисует scripts/make-icons.py -->
     <ApplicationIcon>Assets\SideDeck.ico</ApplicationIcon>
