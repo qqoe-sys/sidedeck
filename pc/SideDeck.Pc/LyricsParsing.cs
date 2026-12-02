@@ -73,13 +73,14 @@ public static partial class LyricsParsing
     /// Из ответа поиска Яндекса (тот же, что для обложек) — id первого совпавшего трека.
     /// id бывает числом или строкой «трек:альбом» — берём часть до двоеточия.
     /// </summary>
-    public static string? PickYandexTrackId(string searchJson, string artist, string title)
+    public static string? PickYandexTrackId(string searchJson, string artist, string title, long? durMs = null)
     {
         try
         {
             using var doc = JsonDocument.Parse(searchJson);
             if (!doc.RootElement.TryGetProperty("result", out var r) || !r.TryGetProperty("tracks", out var tr)
                 || !tr.TryGetProperty("results", out var arr) || arr.ValueKind != JsonValueKind.Array) return null;
+            var found = new List<(string id, long? ms)>();
             foreach (var t in arr.EnumerateArray())
             {
                 var gotTitle = t.TryGetProperty("title", out var tt) ? tt.GetString() ?? "" : "";
@@ -95,11 +96,28 @@ public static partial class LyricsParsing
                     _ => "",
                 };
                 id = id.Split(':')[0].Trim();
-                if (id.Length > 0 && id.All(char.IsAsciiDigit)) return id;
+                long? ms = t.TryGetProperty("durationMs", out var d) && d.TryGetInt64(out var dv) ? dv : null;
+                if (id.Length > 0 && id.All(char.IsAsciiDigit)) found.Add((id, ms));
             }
+            return BestByDuration(found, durMs);
         }
         catch (JsonException) { }
         return null;
+    }
+
+    /// <summary>
+    /// Из подходящих по названию версий трека выбрать ту, что совпадает по длительности. Иначе легко взять
+    /// «Live» или ремастер с другой длиной — текст поедет не в такт, а это хуже, чем без текста.
+    /// Длительность трека неизвестна — первая подходящая (как раньше). Известна — ближайшая не дальше 5 с;
+    /// у кого длительности в ответе нет — только если версий с длительностью рядом не нашлось.
+    /// </summary>
+    static T? BestByDuration<T>(List<(T value, long? ms)> found, long? durMs) where T : class
+    {
+        if (found.Count == 0) return null;
+        if (durMs is not > 0) return found[0].value;
+        var near = found.Where(f => f.ms is { } m && Math.Abs(m - durMs.Value) <= 5000)
+            .OrderBy(f => Math.Abs(f.ms!.Value - durMs.Value)).Select(f => f.value).FirstOrDefault();
+        return near ?? found.Where(f => f.ms is null).Select(f => f.value).FirstOrDefault();
     }
 
     /// <summary>Ответ /tracks/{id}/lyrics → ссылка на файл LRC (result.downloadUrl) или null.</summary>
@@ -118,8 +136,9 @@ public static partial class LyricsParsing
     /// Ответ lrclib: /api/get отдаёт объект, /api/search — массив. Берём syncedLyrics первого совпавшего
     /// трека; инструментал или трек без синхронного текста — null.
     /// </summary>
-    public static string? PickLrclibSynced(string json, string artist, string title)
+    public static string? PickLrclibSynced(string json, string artist, string title, long? durMs = null)
     {
+        var found = new List<(string lrc, long? ms)>();
         try
         {
             using var doc = JsonDocument.Parse(json);
@@ -134,10 +153,16 @@ public static partial class LyricsParsing
                 var ga = t.TryGetProperty("artistName", out var a) ? a.GetString() ?? "" : "";
                 var gt = t.TryGetProperty("trackName", out var n) ? n.GetString() ?? "" : "";
                 if (!CoverFinder.Matches(artist, title, ga, gt)) continue;
-                if (t.TryGetProperty("instrumental", out var ins) && ins.ValueKind == JsonValueKind.True) return null;
+                if (t.TryGetProperty("instrumental", out var ins) && ins.ValueKind == JsonValueKind.True) continue;
                 if (t.TryGetProperty("syncedLyrics", out var s) && s.ValueKind == JsonValueKind.String
-                    && s.GetString() is { Length: > 0 } synced) return synced;
+                    && s.GetString() is { Length: > 0 } synced)
+                {
+                    // У lrclib длительность — в секундах (дробное число).
+                    long? ms = t.TryGetProperty("duration", out var d) && d.TryGetDouble(out var sec) ? (long)(sec * 1000) : null;
+                    found.Add((synced, ms));
+                }
             }
+            return BestByDuration(found, durMs);
         }
         catch (JsonException) { }
         return null;

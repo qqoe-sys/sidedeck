@@ -148,7 +148,9 @@ private fun LyricRow(line: LyricLine, i: Int, current: Int, accent: Color, canSe
         // Свечение акцентом — только у текущей строки.
         style = if (isCurrent) TextStyle(shadow = Shadow(accent.copy(alpha = 0.55f), blurRadius = 18f)) else TextStyle.Default,
         modifier = Modifier
-            .fillMaxWidth()
+            // Строка верстается на 1/1,15 ширины: текущая увеличивается слоем в 1,15 раза от левого края
+            // и как раз заполняет ширину, не вылезая за правый край (иначе её обрезал бы список).
+            .fillMaxWidth(1f / CURRENT_SCALE)
             .then(if (tappable) Modifier.clickable(remember { MutableInteractionSource() }, indication = null, onClick = onTap) else Modifier)
             .padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 6.dp)
             // Слой: увеличение от левого края, без перемера текста и соседних строк.

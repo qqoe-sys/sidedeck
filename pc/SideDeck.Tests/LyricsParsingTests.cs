@@ -84,6 +84,28 @@ public class LyricsParsingTests
     public void PickLrclibSynced_SearchArray_SkipsForeign() =>
         Assert.Equal("[00:02.00]b", LyricsParsing.PickLrclibSynced(LrclibSearch, "Кино", "Группа крови"));
 
+    const string LrclibVersions = """
+        [{"artistName":"Кино","trackName":"Группа крови - Live","duration":312.0,"syncedLyrics":"[00:01.00]live"},
+         {"artistName":"Кино","trackName":"Группа крови","duration":285.4,"syncedLyrics":"[00:01.00]studio"}]
+        """;
+
+    [Fact]
+    public void PickLrclibSynced_PrefersMatchingDuration() =>
+        Assert.Equal("[00:01.00]studio", LyricsParsing.PickLrclibSynced(LrclibVersions, "Кино", "Группа крови", 286_000));
+
+    [Fact]
+    public void PickLrclibSynced_RejectsFarDuration() =>
+        Assert.Null(LyricsParsing.PickLrclibSynced(LrclibVersions, "Кино", "Группа крови", 200_000));
+
+    [Fact]
+    public void PickYandexTrackId_PrefersMatchingDuration() =>
+        Assert.Equal("2", LyricsParsing.PickYandexTrackId("""
+            {"result":{"tracks":{"results":[
+              {"id":1,"title":"Группа крови (Live)","durationMs":312000,"artists":[{"name":"Кино"}]},
+              {"id":2,"title":"Группа крови","durationMs":285000,"artists":[{"name":"Кино"}]}
+            ]}}}
+            """, "Кино", "Группа крови", 286_000));
+
     [Fact]
     public void PickLrclibSynced_Instrumental_IsNull() =>
         Assert.Null(LyricsParsing.PickLrclibSynced(

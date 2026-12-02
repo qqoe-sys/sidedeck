@@ -101,7 +101,7 @@ public sealed class LyricsFinder
 
             if (_token() is { } token)
             {
-                var (y, yFailed) = await FromYandex(artist, title, token, ct);
+                var (y, yFailed) = await FromYandex(artist, title, durMs, token, ct);
                 failed |= yFailed;
                 if (y is not null) { lrc = y; source = "yandex"; }
             }
@@ -133,11 +133,11 @@ public sealed class LyricsFinder
     }
 
     /// <summary>Яндекс: поиск id трека → подписанный запрос текста (с токеном) → скачать LRC.</summary>
-    async Task<(string? lrc, bool failed)> FromYandex(string artist, string title, string token, CancellationToken ct)
+    async Task<(string? lrc, bool failed)> FromYandex(string artist, string title, long? durMs, string token, CancellationToken ct)
     {
         var (s, body) = await _fetch("https://api.music.yandex.net/search?text=" + Uri.EscapeDataString(artist + " " + title) + "&type=track&page=0", null, ct);
         if (s == 0) return (null, true);
-        if (s != 200 || body is null || LyricsParsing.PickYandexTrackId(Encoding.UTF8.GetString(body), artist, title) is not { } id) return (null, false);
+        if (s != 200 || body is null || LyricsParsing.PickYandexTrackId(Encoding.UTF8.GetString(body), artist, title, durMs) is not { } id) return (null, false);
 
         long ts = _nowUnix();
         var sign = LyricsParsing.YandexSign(id, ts, YandexSignKey);
@@ -165,11 +165,11 @@ public sealed class LyricsFinder
             + (durMs is > 0 ? "&duration=" + (durMs.Value / 1000) : "");
         var (s, body) = await _fetch(get, null, ct);
         if (s == 0) return (null, true);
-        if (s == 200 && body is not null && LyricsParsing.PickLrclibSynced(Encoding.UTF8.GetString(body), artist, title) is { } lrc) return (lrc, false);
+        if (s == 200 && body is not null && LyricsParsing.PickLrclibSynced(Encoding.UTF8.GetString(body), artist, title, durMs) is { } lrc) return (lrc, false);
 
         var (s2, body2) = await _fetch("https://lrclib.net/api/search?" + q, null, ct);
         if (s2 == 0) return (null, true);
-        return (s2 == 200 && body2 is not null ? LyricsParsing.PickLrclibSynced(Encoding.UTF8.GetString(body2), artist, title) : null, false);
+        return (s2 == 200 && body2 is not null ? LyricsParsing.PickLrclibSynced(Encoding.UTF8.GetString(body2), artist, title, durMs) : null, false);
     }
 
     /// <summary>Оставляет в кэше не больше CacheLimit самых свежих файлов.</summary>
