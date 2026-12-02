@@ -45,4 +45,12 @@ class AnalyzerLogicTest {
         assertEquals(0, spectroArgb(0f, 0xFF3366FF.toInt()) ushr 24)
         assertTrue((spectroArgb(1f, 0xFF3366FF.toInt()) ushr 24) > 200)
     }
+
+    @Test fun formatLufs_commaAndMinus() {
+        assertEquals("−14,2 LUFS", formatLufs(-14.2f))
+        assertEquals("−9,0 LUFS", formatLufs(-8.96f))   // округление до десятых
+        assertEquals("0,0 LUFS", formatLufs(-0.04f))    // «минус ноль» не пишем
+        assertEquals("1,5 LUFS", formatLufs(1.5f))
+        assertEquals("—", formatLufs(null)); assertEquals("—", formatLufs(Float.NaN))
+    }
 }

@@ -69,9 +69,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
 /**
- * Медиа: листалка из двух страниц — «Плеер» (PlayerPage) и «Текст песни» (LyricsPage; без текста — анализатор,
- * пока заглушка AnalyzerStubPage),
- * под карточкой точки страниц. Здесь же то, что относится ко всему экрану «Медиа» (спектр с ПК).
+ * Медиа: листалка из двух страниц — «Плеер» (PlayerPage) и «Текст песни» (LyricsPage; без текста — анализатор
+ * звука AnalyzerPage), под карточкой точки страниц. Здесь же то, что относится ко всему экрану «Медиа» (спектр с ПК).
  * cover — уже раскодированная обложка (её же рисует фон, см. App.kt и CoverAccent.kt).
  * vinyl — показывать виниловую пластинку за обложкой (переключатель «Винил» в шестерёнке).
  */
@@ -81,7 +80,7 @@ fun MediaMode(
     onPage: (Int) -> Unit,
 ) {
     MediaOnEffect(state.link, conn) // спектр с ПК идёт, только пока этот экран открыт (на любой его странице)
-    // Листалка из двух страниц: 0 — «Плеер», 1 — «Анализатор» (пока заглушка). Состояние не сохраняется:
+    // Листалка из двух страниц: 0 — «Плеер», 1 — текст песни или анализатор. Состояние не сохраняется:
     // при каждом открытии «Медиа» начинаем с плеера.
     val pager = rememberPagerState { 2 }
     val onPageNow by rememberUpdatedState(onPage)
@@ -96,7 +95,7 @@ fun MediaMode(
                 val lines = lyricsFor(state.media, state.lyrics)
                 Crossfade(lines, animationSpec = tween(400), label = "page2") { ls ->
                     if (ls != null) LyricsPage(state.media, ls, conn, cover, accent, active = pager.currentPage == 1)
-                    else AnalyzerStubPage()
+                    else AnalyzerPage(state, conn, accent, active = pager.currentPage == 1)
                 }
             }
         }
@@ -112,22 +111,6 @@ fun MediaMode(
             repeat(2) { i ->
                 val active = pager.currentPage == i
                 Box(Modifier.size(if (active) DOT_ACTIVE else 6.dp).background(if (active) accent else Glass.TextFaint, CircleShape))
-            }
-        }
-    }
-}
-
-/** Страница «Анализатор» — пока заглушка: стеклянная карточка во весь экран с подписью. */
-@Composable
-private fun AnalyzerStubPage() {
-    // Те же внешние отступы, что у карточки плеера (CardInsets): слева/сверху место под кнопки и часы.
-    BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout)) {
-        val insets = if (maxWidth > maxHeight) CardInsets.Landscape else CardInsets.Portrait
-        Box(Modifier.fillMaxSize().cardPadding(insets).glass(RoundedCornerShape(28.dp), fill = Color.White.copy(alpha = 0.08f)),
-            contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Анализатор", color = Glass.Text, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
-                Text("Появится в следующем обновлении", color = Glass.TextDim, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
             }
         }
     }
@@ -265,7 +248,7 @@ private fun BoxScope.InfoOverlay(visible: Boolean, info: com.sidedeck.app.TrackI
  * получался светлый прямоугольник с прямыми углами (найдено на Galaxy M21 по скриншоту).
  */
 @Composable
-private fun PlayerCard(accent: Color, modifier: Modifier, content: @Composable () -> Unit) {
+internal fun PlayerCard(accent: Color, modifier: Modifier, content: @Composable () -> Unit) {
     val shape = RoundedCornerShape(28.dp)
     Box(modifier) {
         Box(

@@ -67,6 +67,14 @@ class LoudHistory(val capacity: Int = 120) {
 /** Шкала графика громкости: −60 LUFS → 0, 0 LUFS → 1, за пределами обрезаем. */
 fun lufsToUnit(lufs: Float): Float = min(1f, max(0f, (lufs + 60f) / 60f))
 
+/** Число громкости для экрана: «−14,2 LUFS» (настоящий минус, запятая); нет значения — «—». */
+fun formatLufs(lufs: Float?): String {
+    if (lufs == null || lufs.isNaN()) return "—"
+    val tenths = Math.round(lufs * 10f)  // в десятых долях целым числом — без «−0,0» и хвостов float
+    val a = kotlin.math.abs(tenths)
+    return (if (tenths < 0) "−" else "") + "${a / 10},${a % 10} LUFS"
+}
+
 /**
  * Цвет ячейки спектрограммы: 0 — прозрачный, середина — акцент, 1 — почти белый (акцент + 80% белого).
  * Альфа растёт вместе с v, чтобы тихое тонуло в фоне.
