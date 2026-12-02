@@ -4,11 +4,11 @@ using NAudio.Wave;
 
 namespace SideDeck.Pc;
 
-/// <summary>Источник звука для эквалайзера: присылает пачки моно-отсчётов.</summary>
+/// <summary>Источник звука для эквалайзера: присылает пачки отсчётов левого и правого каналов.</summary>
 interface ILoopbackSource : IDisposable
 {
-    /// <summary>Новая пачка: моно-отсчёты (-1..1) и частота дискретизации.</summary>
-    event Action<float[], int> Samples;
+    /// <summary>Новая пачка: левый и правый канал (-1..1) и частота дискретизации. Моно-источник шлёт один массив дважды.</summary>
+    event Action<float[], float[], int> Samples;
     /// <summary>Захват остановился сам (устройство пропало и т.п.); аргумент — ошибка, если была.</summary>
     event Action<Exception?> Stopped;
     void Start();
@@ -16,13 +16,13 @@ interface ILoopbackSource : IDisposable
 
 /// <summary>
 /// WASAPI loopback устройства вывода по умолчанию (NAudio) — звук ВСЕЙ Windows. С 0.8.0 эквалайзер его не использует
-/// (слушает только плеер — ProcessLoopbackSource); остался для теста сосуществования Core Audio и общего ToMono.
+/// (слушает только плеер — ProcessLoopbackSource); остался для теста сосуществования Core Audio и общего ToStereo.
 /// </summary>
 sealed class WasapiLoopbackSource : ILoopbackSource
 {
     readonly WasapiLoopbackCapture _cap = new();
     bool _disposed;
-    public event Action<float[], int>? Samples;
+    public event Action<float[], float[], int>? Samples;
     public event Action<Exception?>? Stopped;
 
     public void Start()
@@ -30,39 +30,40 @@ sealed class WasapiLoopbackSource : ILoopbackSource
         _cap.DataAvailable += (_, e) =>
         {
             var wf = _cap.WaveFormat;
-            if (ToMono(e.Buffer, e.BytesRecorded, wf) is { } mono) Samples?.Invoke(mono, wf.SampleRate);
+            if (ToStereo(e.Buffer, e.BytesRecorded, wf) is { } st) Samples?.Invoke(st.L, st.R, wf.SampleRate);
         };
         _cap.RecordingStopped += (_, e) => { if (!_disposed) Stopped?.Invoke(e.Exception); };
         _cap.StartRecording();
     }
 
-    /// <summary>Пачка байтов WASAPI → моно-отсчёты -1..1 (null — формат не понят или пачка пустая). Общая с ProcessLoopbackSource.</summary>
-    internal static float[]? ToMono(byte[] buffer, int length, WaveFormat wf)
+    /// <summary>
+    /// Пачка байтов WASAPI → левый и правый канал, -1..1 (null — формат не понят или пачка пустая).
+    /// Один канал → L и R — один и тот же массив; два и больше → берём каналы 0 и 1. Общая с ProcessLoopbackSource.
+    /// </summary>
+    internal static (float[] L, float[] R)? ToStereo(byte[] buffer, int length, WaveFormat wf)
     {
         int ch = Math.Max(1, wf.Channels), bytes = wf.BitsPerSample / 8;
         if (bytes is not (2 or 3 or 4)) return null;
         int frames = length / (bytes * ch);
         if (frames == 0) return null;
-        var mono = new float[frames];
         bool isFloat = wf.BitsPerSample == 32 && IsFloat(wf);
+        var l = new float[frames];
+        var r = ch >= 2 ? new float[frames] : l;
         for (int f = 0; f < frames; f++)
         {
-            float sum = 0;
-            for (int c = 0; c < ch; c++)
-            {
-                int o = (f * ch + c) * bytes;
-                sum += bytes switch
-                {
-                    4 when isFloat => BitConverter.ToSingle(buffer, o),
-                    4 => BitConverter.ToInt32(buffer, o) / 2147483648f,
-                    3 => ((buffer[o] << 8 | buffer[o + 1] << 16 | buffer[o + 2] << 24) >> 8) / 8388608f,
-                    _ => BitConverter.ToInt16(buffer, o) / 32768f,
-                };
-            }
-            mono[f] = sum / ch; // смесь каналов в моно — среднее
+            l[f] = Read(buffer, (f * ch) * bytes, bytes, isFloat);
+            if (ch >= 2) r[f] = Read(buffer, (f * ch + 1) * bytes, bytes, isFloat);
         }
-        return mono;
+        return (l, r);
     }
+
+    static float Read(byte[] buffer, int o, int bytes, bool isFloat) => bytes switch
+    {
+        4 when isFloat => BitConverter.ToSingle(buffer, o),
+        4 => BitConverter.ToInt32(buffer, o) / 2147483648f,
+        3 => ((buffer[o] << 8 | buffer[o + 1] << 16 | buffer[o + 2] << 24) >> 8) / 8388608f,
+        _ => BitConverter.ToInt16(buffer, o) / 32768f,
+    };
 
     static bool IsFloat(WaveFormat wf) =>
         wf.Encoding == WaveFormatEncoding.IeeeFloat ||
@@ -121,10 +122,21 @@ sealed class DefaultDeviceWatcher : IMMNotificationClient, IDisposable
     }
 }
 
+/// <summary>Стерео-часть кадра анализатора: 40 полос на канал, пики за кадр (0..255), перегруз, баланс и ширина.</summary>
+public sealed record StereoInfo(byte[] L, byte[] R, byte PeakL, byte PeakR, bool ClipL, bool ClipR, float Balance, float Width);
+/// <summary>Громкость (кратковременная, LUFS); null — измерять нечего (тишина).</summary>
+public sealed record LoudInfo(double? Lufs);
+/// <summary>
+/// Один тик эквалайзера. B == null — в этот тик «spec» не шлём (тишина, нули уже отданы), в кадре только Loud/Tempo.
+/// Stereo/Loud/Tempo — только при включённом анализаторе (Loud и Tempo — реже, не каждый тик).
+/// </summary>
+public sealed record SpecFrame(byte[]? B, StereoInfo? Stereo, LoudInfo? Loud, TempoEstimate? Tempo);
+
 /// <summary>
 /// Эквалайзер: слушает звук процесса плеера (SetTarget) и 30 раз в секунду отдаёт 40 полос спектра (байты 0..255).
 /// Пока слушать некому (SetListening(false)) — ни таймера, ни захвата, ЦП ≈ 0.
 /// Плеер не найден (SetTarget(null)) — звук не захватываем вовсе, линия гаснет как при тишине.
+/// Анализатор (SetAnalyzer) добавляет в кадр стерео-полосы, пики, громкость и темп.
 /// Правило «какие потоки и какие COM-классы Core Audio» — у DefaultDeviceWatcher выше.
 /// </summary>
 sealed class AudioSpectrum : IDisposable
@@ -134,9 +146,10 @@ sealed class AudioSpectrum : IDisposable
     const int TickMs = 33;              // ~30 кадров в секунду
     const long SilenceMs = 200;         // столько без пакетов — считаем тишиной
     const long MinRestartGapMs = 2000;  // источник пересоздаём не чаще раза в 2 с
+    const long LoudEveryMs = 250, TempoEveryMs = 1000; // как часто в кадр идут громкость и темп
 
     readonly Func<int, ILoopbackSource> _factory; // номер процесса плеера → источник его звука
-    readonly Action<byte[]> _publish;
+    readonly Action<SpecFrame> _publish;
     readonly Func<long> _now;
     readonly bool _autoTimer;
     readonly Func<Action, IDisposable>? _deviceWatcher;
@@ -151,20 +164,28 @@ sealed class AudioSpectrum : IDisposable
     long _lastStartMs;
     volatile bool _restartPending;
 
-    readonly float[] _ring = new float[Fft_N];
+    readonly float[] _ringL = new float[Fft_N], _ringR = new float[Fft_N];
     int _write, _filled;
     long _lastSampleMs;
     int _rate = 48000;
+
+    // Анализатор. _analyzer читает поток захвата, остальное в этом блоке — под _data (кроме двух «часов»: они под _gate).
+    volatile bool _analyzer;
+    float _peakL, _peakR;               // макс. |x| по каналам с прошлого тика
+    Loudness? _loud; TempoTracker? _tempo; int _anRate; // пересоздаются при смене частоты
+    float[] _monoBuf = new float[4096]; // моно для темпа — без новых массивов на каждый пакет
+    bool _anFed;                        // в громкость/темп что-то поступило (нужен Reset при тишине)
+    long _lastLoudMs, _lastTempoMs;     // «последняя отправка» (под _gate)
 
     byte[] _last = new byte[Bands_N];
     bool _sentZeros = true;             // true — слушателям уже отдан «ноль» и слать больше нечего
 
     /// <summary>Рабочий вариант: настоящие часы, таймер 33 мс и слежение за устройством по умолчанию.</summary>
-    public AudioSpectrum(Func<int, ILoopbackSource> factory, Action<byte[]> publish)
+    public AudioSpectrum(Func<int, ILoopbackSource> factory, Action<SpecFrame> publish)
         : this(factory, publish, () => Environment.TickCount64, true, onChange => new DefaultDeviceWatcher(onChange)) { }
 
     /// <summary>Для тестов: свои часы, без таймера (тест сам зовёт Tick) и без слежения за устройствами.</summary>
-    internal AudioSpectrum(Func<int, ILoopbackSource> factory, Action<byte[]> publish, Func<long> nowMs,
+    internal AudioSpectrum(Func<int, ILoopbackSource> factory, Action<SpecFrame> publish, Func<long> nowMs,
         bool autoTimer, Func<Action, IDisposable>? deviceWatcher)
     {
         _factory = factory; _publish = publish; _now = nowMs;
@@ -190,7 +211,7 @@ sealed class AudioSpectrum : IDisposable
                 _timer?.Dispose(); _timer = null;
                 _watcher?.Dispose(); _watcher = null;
                 StopSource();
-                lock (_data) { _filled = 0; _write = 0; }
+                lock (_data) { _filled = 0; _write = 0; ResetAnalyzerLocked(); }
                 _last = new byte[Bands_N];
                 _sentZeros = true;
                 _restartPending = false;
@@ -211,9 +232,29 @@ sealed class AudioSpectrum : IDisposable
             _target = pid;
             if (!_listening) return;
             StopSource();
-            lock (_data) { _filled = 0; _write = 0; } // отсчёты старого плеера не нужны
+            lock (_data) { _filled = 0; _write = 0; ResetAnalyzerLocked(); } // отсчёты старого плеера не нужны
             StartSource();
         }
+    }
+
+    /// <summary>Включить/выключить анализатор (стерео, пики, громкость, темп). Выключение сбрасывает громкость, темп и пики.</summary>
+    public void SetAnalyzer(bool on)
+    {
+        lock (_gate)
+        {
+            if (on == _analyzer) return;
+            lock (_data) ResetAnalyzerLocked();
+            _lastLoudMs = _lastTempoMs = _now(); // первые отправки — через 250 мс и 1 с после включения
+            _analyzer = on;
+        }
+    }
+
+    /// <summary>Сбросить пики, громкость и темп. Звать под _data.</summary>
+    void ResetAnalyzerLocked()
+    {
+        _peakL = _peakR = 0;
+        _loud?.Reset(); _tempo?.Reset();
+        _anFed = false;
     }
 
     /// <summary>Устройство по умолчанию сменилось (или другая причина): пересоздать источник на ближайшем тике, но не чаще раза в 2 с.</summary>
@@ -229,7 +270,7 @@ sealed class AudioSpectrum : IDisposable
         {
             src = _factory(pid);
             _src = src; // присваиваем до Start: события «чужих» источников отсекаем по ссылке
-            src.Samples += (mono, sr) => { if (ReferenceEquals(src, _src)) OnSamples(mono, sr); };
+            src.Samples += (l, r, sr) => { if (ReferenceEquals(src, _src)) OnSamples(l, r, sr); };
             src.Stopped += _ => { if (ReferenceEquals(src, _src)) RequestRestart(); };
             // Заметка: зависит ли спектр от громкости Windows (упали ли столбики при убавлении), ещё надо проверить вживую.
             src.Start();
@@ -250,15 +291,39 @@ sealed class AudioSpectrum : IDisposable
         try { s.Dispose(); } catch { }
     }
 
-    void OnSamples(float[] mono, int sampleRate)
+    void OnSamples(float[] l, float[] r, int sampleRate)
     {
         long now = _now();
         lock (_data)
         {
-            foreach (var v in mono) { _ring[_write] = v; _write = (_write + 1) % Fft_N; }
-            _filled = Math.Min(Fft_N, _filled + mono.Length);
+            int n = Math.Min(l.Length, r.Length);
+            for (int i = 0; i < n; i++)
+            {
+                _ringL[_write] = l[i]; _ringR[_write] = r[i];
+                _write = (_write + 1) % Fft_N;
+            }
+            _filled = Math.Min(Fft_N, _filled + n);
             _lastSampleMs = now;
             _rate = sampleRate;
+
+            if (_analyzer && n > 0)
+            {
+                if (_loud is null || _tempo is null || _anRate != sampleRate)
+                {
+                    _loud = new Loudness(sampleRate); _tempo = new TempoTracker(sampleRate); _anRate = sampleRate;
+                }
+                float pl = _peakL, pr = _peakR;
+                if (_monoBuf.Length < n) _monoBuf = new float[n];
+                for (int i = 0; i < n; i++)
+                {
+                    pl = Math.Max(pl, Math.Abs(l[i])); pr = Math.Max(pr, Math.Abs(r[i]));
+                    _monoBuf[i] = (l[i] + r[i]) / 2;
+                }
+                _peakL = pl; _peakR = pr;
+                _loud.Push(l.AsSpan(0, n), r.AsSpan(0, n));
+                _tempo.Push(_monoBuf.AsSpan(0, n));
+                _anFed = true;
+            }
         }
     }
 
@@ -271,7 +336,7 @@ sealed class AudioSpectrum : IDisposable
         if (!Monitor.TryEnter(_tickLock)) return;
         try
         {
-            byte[]? send = null;
+            SpecFrame? send = null;
             lock (_gate)
             {
                 if (!_listening) return;
@@ -279,27 +344,53 @@ sealed class AudioSpectrum : IDisposable
                 if (_restartPending && now - _lastStartMs >= MinRestartGapMs)
                 {
                     StopSource();
-                    lock (_data) { _filled = 0; _write = 0; } // отсчёты старого устройства не нужны
+                    lock (_data) { _filled = 0; _write = 0; ResetAnalyzerLocked(); } // отсчёты старого устройства не нужны
                     StartSource();
                 }
 
-                float[]? snap = null; int rate; bool live;
+                bool an = _analyzer;
+                float[]? snapL = null, snapR = null; int rate; bool live;
+                float peakL = 0, peakR = 0; double? lufs = null; TempoEstimate? tempo = null;
+                bool sendLoud = an && now - _lastLoudMs >= LoudEveryMs;
+                bool sendTempo = an && now - _lastTempoMs >= TempoEveryMs;
                 lock (_data)
                 {
                     rate = _rate;
                     live = _filled > 0 && now - _lastSampleMs <= SilenceMs;
                     if (live)
                     {
-                        snap = new float[_filled]; // самые свежие отсчёты в порядке времени
-                        for (int i = 0; i < _filled; i++) snap[i] = _ring[(_write - _filled + i + Fft_N) % Fft_N];
+                        snapL = new float[_filled]; snapR = new float[_filled]; // самые свежие отсчёты в порядке времени
+                        for (int i = 0; i < _filled; i++)
+                        {
+                            int k = (_write - _filled + i + Fft_N) % Fft_N;
+                            snapL[i] = _ringL[k]; snapR[i] = _ringR[k];
+                        }
+                    }
+                    if (an)
+                    {
+                        if (live) { peakL = _peakL; peakR = _peakR; }
+                        _peakL = _peakR = 0; // пик и перегруз — только с прошлого кадра
+                        if (!live && _anFed) { _loud?.Reset(); _tempo?.Reset(); _anFed = false; } // тишина: новая песня считается с нуля
+                        if (sendLoud) lufs = live ? _loud?.ShortTermLufs() : null;
+                        if (sendTempo) tempo = _tempo?.Estimate() ?? new TempoEstimate(null, 0, 0, 0);
                     }
                 }
 
+                byte[]? b = null; StereoInfo? stereo = null;
                 if (live)
                 {
-                    _last = Bands(snap, rate);
+                    var mono = new float[snapL!.Length];
+                    for (int i = 0; i < mono.Length; i++) mono[i] = (snapL[i] + snapR![i]) / 2; // b — среднее каналов
+                    _last = Bands(mono, rate);
                     _sentZeros = false;
-                    send = _last;
+                    b = _last;
+                    if (an)
+                    {
+                        var (balance, width) = StereoMeter.Measure(snapL, snapR!);
+                        stereo = new StereoInfo(Bands(snapL, rate), Bands(snapR!, rate),
+                            StereoMeter.PeakByte(peakL), StereoMeter.PeakByte(peakR),
+                            peakL >= StereoMeter.ClipLevel, peakR >= StereoMeter.ClipLevel, balance, width);
+                    }
                 }
                 else if (!_sentZeros)
                 {
@@ -309,8 +400,14 @@ sealed class AudioSpectrum : IDisposable
                     for (int i = 0; i < Bands_N; i++) { d[i] = (byte)(_last[i] * 0.7); any |= d[i] != 0; }
                     _last = d;
                     if (!any) _sentZeros = true;
-                    send = d;
+                    b = d;
                 }
+
+                LoudInfo? loud = null;
+                if (sendLoud) { loud = new LoudInfo(lufs); _lastLoudMs = now; }
+                if (sendTempo) _lastTempoMs = now;
+                if (b is not null || loud is not null || tempo is not null)
+                    send = new SpecFrame(b, stereo, loud, tempo);
             }
             if (send is not null) _publish(send);
         }

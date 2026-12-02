@@ -1,3 +1,4 @@
+using NAudio.Wave;
 using SideDeck.Pc;
 using Xunit;
 
@@ -6,13 +7,14 @@ namespace SideDeck.Tests;
 /// <summary>Фальшивый источник звука: настоящих устройств тесты не открывают.</summary>
 sealed class FakeSource : ILoopbackSource
 {
-    public event Action<float[], int>? Samples;
+    public event Action<float[], float[], int>? Samples;
     public event Action<Exception?>? Stopped;
     public bool Started, Disposed;
     public int Pid; // для какого процесса создан источник
     public void Start() => Started = true;
     public void Dispose() => Disposed = true;
-    public void Push(float[] mono, int sr = 48000) => Samples?.Invoke(mono, sr);
+    public void Push(float[] mono, int sr = 48000) => Samples?.Invoke(mono, mono, sr);
+    public void PushStereo(float[] l, float[] r, int sr = 48000) => Samples?.Invoke(l, r, sr);
     public void Fail() => Stopped?.Invoke(new InvalidOperationException("устройство пропало"));
 }
 
@@ -69,7 +71,8 @@ public class AudioSpectrumTests
     {
         public long Now;
         public readonly List<FakeSource> Sources = new();
-        public readonly List<byte[]> Published = new();
+        public readonly List<SpecFrame> Frames = new();   // все кадры
+        public readonly List<byte[]> Published = new();   // только b (полосы) из кадров
         public readonly AudioSpectrum Spec;
         public readonly HashSet<int> Broken = new(); // для этих процессов фабрика падает
         public int Attempts;                          // сколько раз фабрику звали (в т.ч. неудачно)
@@ -81,7 +84,7 @@ public class AudioSpectrumTests
                     if (Broken.Contains(pid)) throw new InvalidOperationException("процесс недоступен");
                     var s = new FakeSource { Pid = pid }; Sources.Add(s); return s;
                 },
-                b => Published.Add(b), () => Now, autoTimer: false, deviceWatcher: null);
+                f => { Frames.Add(f); if (f.B != null) Published.Add(f.B); }, () => Now, autoTimer: false, deviceWatcher: null);
             Spec.SetTarget(target); // до SetListening — только запоминает процесс, захват не открывает
             Assert.Empty(Sources);
         }
@@ -233,6 +236,52 @@ public class AudioSpectrumTests
         r.Now += 33; r.Spec.Tick();
         Assert.Equal(count + 1, r.Published.Count);
         Assert.True(r.Published[^1].Max() > 200);
+    }
+
+    [Fact] public void AnalyzerOff_OnlyMono() {
+        var r = new Rig(); r.Spec.SetListening(true); r.Sources[0].Push(Sine(1000, 2048)); r.Spec.Tick();
+        var f = r.Frames.Last(); Assert.Null(f.Stereo); Assert.Null(f.Loud); Assert.Null(f.Tempo);
+    }
+    [Fact] public void LeftOnly_RightBandsEmpty_MonoUnchanged() {
+        var r = new Rig(); r.Spec.SetListening(true); r.Spec.SetAnalyzer(true);
+        var s = Sine(1000, 2048); r.Sources[0].PushStereo(s, new float[2048]); r.Spec.Tick();
+        var f = r.Frames.Last();
+        Assert.True(f.Stereo!.L.Max() > 200); Assert.All(f.Stereo.R, v => Assert.Equal(0, v));
+        Assert.Equal(AudioSpectrum.Bands(s.Select(v => v / 2).ToArray(), 48000), f.B); // b — среднее каналов, как раньше
+        Assert.Equal(-1f, f.Stereo.Balance, 2);
+    }
+    [Fact] public void Peak_And_Clip_PerTick() {
+        var r = new Rig(); r.Spec.SetListening(true); r.Spec.SetAnalyzer(true);
+        var loud = Sine(1000, 2048, amp: 1.0); var soft = Sine(1000, 2048, amp: 0.5);
+        r.Sources[0].PushStereo(loud, soft); r.Spec.Tick();
+        var st = r.Frames.Last().Stereo!; Assert.True(st.ClipL); Assert.False(st.ClipR); Assert.InRange(st.PeakR, 232, 234);
+        r.Now += 33; r.Sources[0].PushStereo(soft, soft); r.Spec.Tick();
+        Assert.False(r.Frames.Last().Stereo!.ClipL);              // пик и перегруз — только с прошлого кадра
+    }
+    [Fact] public void Loud_Every250ms_Tempo_EverySecond() {
+        var r = new Rig(); r.Spec.SetListening(true); r.Spec.SetAnalyzer(true);
+        for (int i = 0; i < 40; i++) { r.Sources[0].Push(Sine(1000, 1584)); r.Spec.Tick(); r.Now += 33; } // тики 0..1287 мс
+        Assert.Equal(4, r.Frames.Count(f => f.Loud != null));   // 264, 528, 792, 1056 мс
+        Assert.Equal(1, r.Frames.Count(f => f.Tempo != null));
+    }
+    [Fact] public void Silence_ResetsLoudnessAndTempo() {
+        var r = new Rig(); r.Spec.SetListening(true); r.Spec.SetAnalyzer(true);
+        for (int i = 0; i < 100; i++) { r.Sources[0].Push(Sine(1000, 1584)); r.Spec.Tick(); r.Now += 33; }
+        r.Now += 1000; r.Spec.Tick();                              // пакетов нет — тишина
+        for (int i = 0; i < 31; i++) { r.Spec.Tick(); r.Now += 33; }
+        var last = r.Frames.Last(f => f.Loud != null); Assert.Null(last.Loud!.Lufs);
+        Assert.Null(r.Frames.Last(f => f.Tempo != null).Tempo!.Bpm);
+    }
+    [Fact] public void AnalyzerOffAgain_StopsExtras() {
+        var r = new Rig(); r.Spec.SetListening(true); r.Spec.SetAnalyzer(true); r.Spec.SetAnalyzer(false);
+        r.Sources[0].Push(Sine(1000, 2048)); r.Spec.Tick(); Assert.Null(r.Frames.Last().Stereo);
+    }
+    [Fact] public void ToStereo_SplitsChannels() {
+        var wf = WaveFormat.CreateIeeeFloatWaveFormat(48000, 2);
+        var buf = new byte[16]; BitConverter.GetBytes(0.5f).CopyTo(buf, 0); BitConverter.GetBytes(-0.25f).CopyTo(buf, 4);
+        BitConverter.GetBytes(0.1f).CopyTo(buf, 8); BitConverter.GetBytes(0.2f).CopyTo(buf, 12);
+        var (l, rr) = WasapiLoopbackSource.ToStereo(buf, 16, wf)!.Value;
+        Assert.Equal(new[] { 0.5f, 0.1f }, l); Assert.Equal(new[] { -0.25f, 0.2f }, rr);
     }
 }
 

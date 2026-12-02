@@ -75,7 +75,7 @@ public sealed class Server : IAsyncDisposable
         _cfg = cfg;
         _media.CoverLookupEnabled = () => _cfg.CoverLookup;
         // Эквалайзер слушает только процесс плеера (звук всей Windows больше не берём).
-        _spectrum = new AudioSpectrum(pid => new ProcessLoopbackSource(pid), PublishSpectrum);
+        _spectrum = new AudioSpectrum(pid => new ProcessLoopbackSource(pid), f => { if (f.B is { } b) PublishSpectrum(b); });
         _media.AppChanged += OnPlayerAppChanged;
         _lyricsFinder = new LyricsFinder(token: () => Yandex.Load());
         _media.TrackChanged += OnTrackChanged;
