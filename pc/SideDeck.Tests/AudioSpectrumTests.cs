@@ -266,11 +266,34 @@ public class AudioSpectrumTests
     }
     [Fact] public void Silence_ResetsLoudnessAndTempo() {
         var r = new Rig(); r.Spec.SetListening(true); r.Spec.SetAnalyzer(true);
-        for (int i = 0; i < 100; i++) { r.Sources[0].Push(Sine(1000, 1584)); r.Spec.Tick(); r.Now += 33; }
-        r.Now += 1000; r.Spec.Tick();                              // пакетов нет — тишина
+        // Скармливаем сигнал пачками по 1584 отсчёта (как тик в 33 мс).
+        void Feed(float[] sig) {
+            for (int o = 0; o + 1584 <= sig.Length; o += 1584) {
+                r.Sources[0].Push(sig.AsSpan(o, 1584).ToArray()); r.Spec.Tick(); r.Now += 33;
+            }
+        }
+        // 8 с щелчков 120 уд/мин (каждые 0,5 с короткий затухающий синус), затем 3,5 с громкого синуса.
+        var clicks = new float[8 * 48000];
+        for (int c = 0; c < 16; c++)
+            for (int i = 0; i < 2400; i++) clicks[c * 24000 + i] = (float)(0.5 * Math.Sin(2 * Math.PI * 1000 * i / 48000) * (1 - i / 2400.0));
+        Feed(clicks);
+        Assert.Contains(r.Frames, f => f.Tempo?.Bpm != null);        // до тишины темп найден
+        Feed(Sine(1000, 3 * 48000 + 24000, amp: 0.5));
+        // Тишина: пакетов нет, темп и громкость должны забыться.
+        r.Now += 1000; r.Spec.Tick();
         for (int i = 0; i < 31; i++) { r.Spec.Tick(); r.Now += 33; }
-        var last = r.Frames.Last(f => f.Loud != null); Assert.Null(last.Loud!.Lufs);
-        Assert.Null(r.Frames.Last(f => f.Tempo != null).Tempo!.Bpm);
+        Assert.Null(r.Frames.Last(f => f.Loud != null).Loud!.Lufs);
+        // Звук вернулся: тихий синус 1,2 с. Громкость — только по новому звуку (а не смесь с громким), темп — с нуля.
+        int mark = r.Frames.Count;
+        var quiet = Sine(1000, 57000, amp: 0.05);
+        Feed(quiet);
+        var reference = new Loudness(48000); reference.Push(quiet, quiet);
+        var lufs = r.Frames.Skip(mark).Where(f => f.Loud?.Lufs != null).Select(f => f.Loud!.Lufs!.Value).ToList();
+        Assert.NotEmpty(lufs);
+        Assert.All(lufs, v => Assert.InRange(v, reference.ShortTermLufs()!.Value - 0.5, reference.ShortTermLufs()!.Value + 0.5));
+        var tempo = r.Frames.Skip(mark).Where(f => f.Tempo != null).ToList();
+        Assert.NotEmpty(tempo);
+        Assert.All(tempo, f => Assert.Null(f.Tempo!.Bpm));            // меньше 6 с нового звука — темпа ещё нет
     }
     [Fact] public void AnalyzerOffAgain_StopsExtras() {
         var r = new Rig(); r.Spec.SetListening(true); r.Spec.SetAnalyzer(true); r.Spec.SetAnalyzer(false);
