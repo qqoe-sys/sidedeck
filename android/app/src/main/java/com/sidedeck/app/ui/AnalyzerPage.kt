@@ -1,5 +1,7 @@
 package com.sidedeck.app.ui
 
+import com.sidedeck.app.R
+import androidx.compose.ui.res.stringResource
 import android.graphics.Bitmap
 import android.os.SystemClock
 import androidx.compose.foundation.layout.*
@@ -161,8 +163,8 @@ private fun AnalyzerUnavailable(connected: Boolean) {
         Box(Modifier.fillMaxSize().cardPadding(insets).glass(RoundedCornerShape(28.dp), fill = Color.White.copy(alpha = 0.08f)),
             contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Анализатор", color = Glass.Text, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
-                Text(if (connected) "Обновите SideDeck на компьютере" else "Нет связи с компьютером",
+                Text(stringResource(R.string.sd_analyzer), color = Glass.Text, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+                Text(if (connected) stringResource(R.string.sd_update_pc) else stringResource(R.string.sd_pc_offline),
                     color = Glass.TextDim, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
             }
         }

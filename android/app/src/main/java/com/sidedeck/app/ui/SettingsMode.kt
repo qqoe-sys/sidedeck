@@ -1,5 +1,7 @@
 package com.sidedeck.app.ui
 
+import com.sidedeck.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -28,51 +30,61 @@ fun SettingsMode(vm: MainViewModel) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, top = 76.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text("Настройки", color = Glass.Text, fontSize = 28.sp, fontWeight = FontWeight.Light)
+        Text(stringResource(R.string.sd_mode_settings), color = Glass.Text, fontSize = 28.sp, fontWeight = FontWeight.Light)
 
-        Section("Поворот экрана") {
+        Section(stringResource(R.string.sd_language)) {
+            val language by vm.language.collectAsStateWithLifecycle()
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("auto" to "Авто", "portrait" to "Вертикально", "landscape" to "Горизонтально").forEach { (k, n) ->
+                FilterChip(language == "ru", { vm.setLanguage("ru") }, label = { Text("Русский") })
+                FilterChip(language == "en", { vm.setLanguage("en") }, label = { Text("English") })
+            }
+        }
+
+        Section(stringResource(R.string.sd_rotation)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("auto" to stringResource(R.string.sd_orientation_auto), "portrait" to stringResource(R.string.sd_orientation_portrait), "landscape" to stringResource(R.string.sd_orientation_landscape)).forEach { (k, n) ->
                     FilterChip(orientation == k, { vm.setOrientation(k) }, label = { Text(n) })
                 }
             }
         }
 
-        Section("Фон") {
+        Section(stringResource(R.string.sd_background)) {
+            val backgroundBlur by vm.backgroundBlur.collectAsStateWithLifecycle()
+            SettingSwitch(stringResource(R.string.sd_blur), backgroundBlur, vm::setBackgroundBlur)
             val bgMode by vm.bgMode.collectAsStateWithLifecycle()
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                FilterChip(bgMode == "windows", { vm.setBgMode("windows") }, label = { Text("Обои компьютера") })
-                FilterChip(bgMode == "custom", { if (bg != null) vm.setBgMode("custom") else pick.launch("image/*") }, label = { Text("Своя картинка") })
-                FilterChip(bgMode == "gradient", { vm.setBgMode("gradient") }, label = { Text("Градиент") })
+                FilterChip(bgMode == "windows", { vm.setBgMode("windows") }, label = { Text(stringResource(R.string.sd_pc_wallpaper)) })
+                FilterChip(bgMode == "custom", { if (bg != null) vm.setBgMode("custom") else pick.launch("image/*") }, label = { Text(stringResource(R.string.sd_custom_image)) })
+                FilterChip(bgMode == "gradient", { vm.setBgMode("gradient") }, label = { Text(stringResource(R.string.sd_gradient)) })
             }
             Text(
                 when (bgMode) {
-                    "windows" -> "Текущие обои рабочего стола компьютера (в том числе Wallpaper Engine), размытые. Меняются сами, когда меняете обои."
-                    "custom" -> "Картинка с телефона. На часах — чёткая, на остальных экранах — размытая."
-                    else -> "Цветной градиент без картинки."
+                    "windows" -> stringResource(R.string.sd_pc_wallpaper_hint)
+                    "custom" -> stringResource(R.string.sd_custom_image_hint)
+                    else -> stringResource(R.string.sd_gradient_hint)
                 },
                 color = Glass.TextFaint, fontSize = 12.sp,
             )
             if (bgMode == "custom") Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { pick.launch("image/*") }) { Text("Выбрать другую") }
-                TextButton(onClick = { vm.setBackground(null) }) { Text("Убрать") }
+                Button(onClick = { pick.launch("image/*") }) { Text(stringResource(R.string.sd_choose_another)) }
+                TextButton(onClick = { vm.setBackground(null) }) { Text(stringResource(R.string.sd_remove)) }
             }
         }
 
         // Только при связи: значение берётся из welcome ПК (null — не подключены или старая версия ПК).
         val st = vm.conn.state.collectAsStateWithLifecycle().value
         val cover = st.coverLookup
-        Section("Медиа") {
+        Section(stringResource(R.string.sd_mode_media)) {
             val autoMedia = vm.autoMedia.collectAsStateWithLifecycle().value
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Автоматически переходить с часов в медиа", modifier = Modifier.weight(1f), color = Glass.Text)
+                Text(stringResource(R.string.sd_auto_media), modifier = Modifier.weight(1f), color = Glass.Text)
                 Switch(autoMedia, vm::setAutoMedia)
             }
             if (cover != null && st.link == com.sidedeck.app.LinkState.Connected)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Искать обложки в интернете", color = Glass.Text, fontSize = 15.sp)
-                    Text("Названия треков уходят в Яндекс Музыку и Apple", color = Glass.TextFaint, fontSize = 12.sp)
+                    Text(stringResource(R.string.sd_cover_lookup), color = Glass.Text, fontSize = 15.sp)
+                    Text(stringResource(R.string.sd_cover_lookup_hint), color = Glass.TextFaint, fontSize = 12.sp)
                 }
                 Switch(cover, { vm.conn.setCoverLookup(it) })
             }
@@ -80,10 +92,10 @@ fun SettingsMode(vm: MainViewModel) {
             if (lyricsOn != null && st.link == com.sidedeck.app.LinkState.Connected)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Текст песен и сведения о треке", color = Glass.Text, fontSize = 15.sp)
+                    Text(stringResource(R.string.sd_lyrics_lookup), color = Glass.Text, fontSize = 15.sp)
                     Text(
-                        if (st.yandex == true) "Названия треков уходят в Яндекс Музыку (от вашего аккаунта), lrclib.net, Apple и Deezer"
-                        else "Названия треков уходят в lrclib.net, Apple и Deezer",
+                        if (st.yandex == true) stringResource(R.string.sd_lyrics_lookup_yandex)
+                        else stringResource(R.string.sd_lyrics_lookup_hint),
                         color = Glass.TextFaint, fontSize = 12.sp,
                     )
                 }
@@ -92,35 +104,34 @@ fun SettingsMode(vm: MainViewModel) {
         }
 
         val autoOpen = st.autoOpen
-        if (autoOpen != null && st.link == com.sidedeck.app.LinkState.Connected) Section("Компьютер") {
+        if (autoOpen != null && st.link == com.sidedeck.app.LinkState.Connected) Section(stringResource(R.string.sd_computer)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Открывать SideDeck на телефоне при запуске на ПК", color = Glass.Text, fontSize = 15.sp)
-                    Text("Через USB или сопряжённую отладку по Wi-Fi", color = Glass.TextFaint, fontSize = 12.sp)
+                    Text(stringResource(R.string.sd_auto_open), color = Glass.Text, fontSize = 15.sp)
+                    Text(stringResource(R.string.sd_debugging_hint), color = Glass.TextFaint, fontSize = 12.sp)
                 }
                 Switch(autoOpen, { vm.conn.setAutoOpen(it) })
             }
         }
 
-        Section("Адрес компьютера (если по Wi-Fi он не находится сам)") {
+        Section(stringResource(R.string.sd_pc_addr)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(host, { host = it; hostError = false }, isError = hostError, placeholder = { Text("192.168.1.10") }, singleLine = true, modifier = Modifier.weight(1f))
                 Spacer(Modifier.width(8.dp))
                 Button(onClick = { hostError = !vm.conn.setManualHost(host) }) { Text("OK") }
             }
-            if (hostError) Text("Введите IP или имя ПК без порта и пути.", color = Glass.Danger)
+            if (hostError) Text(stringResource(R.string.sd_pc_addr_invalid), color = Glass.Danger)
         }
 
-        Section("Подключение") {
-            OutlinedButton(onClick = { vm.conn.forgetPc() }) { Text("Забыть компьютер и подключиться заново") }
+        Section(stringResource(R.string.sd_connection)) {
+            OutlinedButton(onClick = { vm.conn.forgetPc() }) { Text(stringResource(R.string.sd_forget_pc)) }
         }
 
         Text(
-            "Совет: если телефон постоянно стоит на зарядке, включите в настройках батареи ограничение заряда " +
-                "(например, до 85 %), если оно есть. Так аккумулятор прослужит дольше.",
+            stringResource(R.string.sd_battery_tip),
             color = Glass.TextFaint, fontSize = 13.sp,
         )
-        Text("Шрифты Manrope, Orbitron — SIL Open Font License 1.1. Иконки — Material Icons, androidx.palette (Apache 2.0).", color = Glass.TextFaint, fontSize = 11.sp)
+        Text(stringResource(R.string.sd_licenses), color = Glass.TextFaint, fontSize = 11.sp)
     }
 }
 

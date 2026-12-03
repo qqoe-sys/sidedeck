@@ -1,5 +1,7 @@
 package com.sidedeck.app.ui
 
+import com.sidedeck.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.animation.animateColorAsState
@@ -67,14 +69,14 @@ fun FpsPanel(g: GameInfo, conn: Connection, landscape: Boolean, modifier: Modifi
         val p999 = g.p01?.let { "%.0f".format(it) } ?: "—"
         AlertDialog(
             onDismissRequest = { showInfo = false },
-            title = { Text("Как читать 1% low") },
+            title = { Text(stringResource(R.string.sd_fps_info_title)) },
             text = {
                 Text(
-                    "1% low — средний FPS худшего 1% кадров за 30 с. P99 — FPS на границе этого 1%.\n\n" +
-                        "Сейчас: P99 $p99 · P99.9 $p999",
+                    stringResource(R.string.sd_fps_info_body) +
+                        stringResource(R.string.sd_fps_info_now, p99, p999),
                 )
             },
-            confirmButton = { TextButton(onClick = { showInfo = false }) { Text("Понятно") } },
+            confirmButton = { TextButton(onClick = { showInfo = false }) { Text(stringResource(R.string.sd_understood)) } },
         )
     }
     // Порог «пика» на графике: вдвое дольше обычного кадра, но не меньше 12 мс.
@@ -103,7 +105,7 @@ private fun FpsNumbers(g: GameInfo, onInfo: () -> Unit, compact: Boolean, modifi
     // Откуда цифры — дописываем к названию игры, чтобы не занимать отдельную строку
     val source = when (g.source) {
         "afterburner" -> " · MSI Afterburner"
-        "rtss" -> " · RivaTuner, без 1% low"
+        "rtss" -> stringResource(R.string.sd_rivatuner_unavailable)
         else -> ""
     }
     BoxWithConstraints(modifier.glass(fill = Color(0xFF161F29)).padding(horizontal = 12.dp, vertical = if (compact) 6.dp else 8.dp)) {
@@ -114,7 +116,7 @@ private fun FpsNumbers(g: GameInfo, onInfo: () -> Unit, compact: Boolean, modifi
             Row(Modifier.heightIn(min = if (compact) 18.dp else 32.dp), verticalAlignment = Alignment.CenterVertically) {
                 AppIcon("mode_game", Icons.Rounded.SportsEsports, 16.dp, fpsTint)
                 Text(
-                    (g.game ?: "Игра") + source, color = Glass.TextDim, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1,
+                    (g.game ?: stringResource(R.string.sd_game)) + source, color = Glass.TextDim, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 6.dp),
                 )
                 if (g.source == "etw") {
@@ -125,10 +127,10 @@ private fun FpsNumbers(g: GameInfo, onInfo: () -> Unit, compact: Boolean, modifi
                             Modifier.size(width = 40.dp, height = 18.dp).clickable(onClick = onInfo),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(Icons.Rounded.Info, contentDescription = "Что означает 1% low", tint = Glass.TextDim, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.Info, contentDescription = stringResource(R.string.sd_fps_info_desc), tint = Glass.TextDim, modifier = Modifier.size(16.dp))
                         }
                     } else IconButton(onClick = onInfo, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Rounded.Info, contentDescription = "Что означает 1% low", tint = Glass.TextDim, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.Info, contentDescription = stringResource(R.string.sd_fps_info_desc), tint = Glass.TextDim, modifier = Modifier.size(16.dp))
                     }
                 }
             }
@@ -144,7 +146,7 @@ private fun FpsNumbers(g: GameInfo, onInfo: () -> Unit, compact: Boolean, modifi
                 }
                 Metric("1% low", g.low1?.let { "%.0f".format(it) }, fpsColor(g.low1), value, Modifier.weight(1f))
                 Metric("0.1% low", g.low01?.let { "%.0f".format(it) }, fpsColor(g.low01), value, Modifier.weight(1f))
-                Metric("Кадр", g.frameTime?.let { frameTimeText(it) }, Glass.Text, value, Modifier.weight(1.15f))
+                Metric(stringResource(R.string.sd_frame), g.frameTime?.let { frameTimeText(it) }, Glass.Text, value, Modifier.weight(1.15f))
             }
         }
     }
@@ -163,7 +165,8 @@ private fun Metric(label: String, value: String?, color: Color, size: TextUnit, 
 }
 
 /** Время кадра для подписи: от 100 мс без десятых («120 мс», а не «120.5 мс») — так влезает в узкую колонку. */
-private fun frameTimeText(ms: Float): String = if (ms >= 100f) "%.0f мс".format(ms) else "%.1f мс".format(ms)
+@Composable
+private fun frameTimeText(ms: Float): String = if (ms >= 100f) stringResource(R.string.sd_frame_ms_whole, ms) else stringResource(R.string.sd_frame_ms_fraction, ms)
 
 // Шаг сетки графика: 1 точка = 1/60 с
 private const val BIN_NANOS = 16_666_667f
@@ -209,8 +212,8 @@ private fun FrameGraph(ring: FrameRing, ticks: StateFlow<Long>, spikeMs: Float, 
 
     Column(modifier.glass(fill = Color(0xFF131C24)).padding(horizontal = 12.dp, vertical = 8.dp)) {
         Row {
-            Text("Время кадра", color = Glass.TextDim, fontSize = 12.sp, lineHeight = 16.sp, modifier = Modifier.weight(1f), maxLines = 1)
-            if (hasData) Text("макс. %.1f мс".format(maxMs), color = Glass.TextDim, fontSize = 11.sp, lineHeight = 16.sp, maxLines = 1)
+            Text(stringResource(R.string.sd_frame_time), color = Glass.TextDim, fontSize = 12.sp, lineHeight = 16.sp, modifier = Modifier.weight(1f), maxLines = 1)
+            if (hasData) Text(stringResource(R.string.sd_max_ms, maxMs), color = Glass.TextDim, fontSize = 11.sp, lineHeight = 16.sp, maxLines = 1)
         }
         Canvas(Modifier.weight(1f).fillMaxWidth().padding(vertical = 4.dp)) {
             frameNow.longValue // подписка на кадры: при каждом кадре экрана рисуем заново
@@ -254,6 +257,6 @@ private fun FrameGraph(ring: FrameRing, ticks: StateFlow<Long>, spikeMs: Float, 
                 drawPath(spikes, spikeColor, style = Stroke(2.4.dp.toPx(), cap = StrokeCap.Round))
             }
         }
-        if (hasData) Text("Пики ≥ %.0f мс".format(spikeMs), color = spikeColor, fontSize = 11.sp, lineHeight = 13.sp, maxLines = 1)
+        if (hasData) Text(stringResource(R.string.sd_spikes_ms, spikeMs), color = spikeColor, fontSize = 11.sp, lineHeight = 13.sp, maxLines = 1)
     }
 }

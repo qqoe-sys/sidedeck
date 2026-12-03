@@ -1,5 +1,7 @@
 package com.sidedeck.app.ui
 
+import com.sidedeck.app.R
+import androidx.compose.ui.res.stringResource
 import android.app.Activity
 import android.content.Context
 import android.util.DisplayMetrics
@@ -178,9 +180,9 @@ fun ScreenMode(conn: Connection, onClose: () -> Unit) {
                         .padding(horizontal = 14.dp, vertical = 7.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text("Поток $w × $h", color = Glass.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.sd_stream_size, w, h), color = Glass.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     if (mode == "extend" && (w != vw || h != vh)) {
-                        Text("Дисплей $vw × $vh", color = Glass.TextDim, fontSize = 12.sp)
+                        Text(stringResource(R.string.sd_display_size, vw, vh), color = Glass.TextDim, fontSize = 12.sp)
                     }
                 }
             }
@@ -188,8 +190,8 @@ fun ScreenMode(conn: Connection, onClose: () -> Unit) {
         error?.let {
             Column(Modifier.widthIn(max = 460.dp).glass(RoundedCornerShape(24.dp), Color(0xFF1B1F33).copy(0.9f)).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 AppIcon("mode_screen", androidx.compose.material.icons.Icons.Rounded.DesktopWindows, 40.dp, Glass.Accent)
-                Text(it, color = Glass.Text, fontSize = 16.sp, modifier = Modifier.padding(vertical = 12.dp))
-                Text("Повторить", color = Glass.Accent, fontSize = 16.sp, modifier = Modifier.clickable(onClick = ::retry).padding(8.dp))
+                Text(localizeVideoError(it), color = Glass.Text, fontSize = 16.sp, modifier = Modifier.padding(vertical = 12.dp))
+                Text(stringResource(R.string.sd_retry), color = Glass.Accent, fontSize = 16.sp, modifier = Modifier.clickable(onClick = ::retry).padding(8.dp))
             }
         }
         ScreenButtons(conn, autoHide, mode, onMode = { m ->
@@ -210,9 +212,9 @@ private fun ScreenWaiting(phase: ScreenPhase, mode: String) {
         Spacer(Modifier.height(14.dp))
         // На выходе заставки сохраняем текст ожидания до завершения fadeOut.
         val title = when (phase) {
-            ScreenPhase.Opening -> if (mode == "extend") "Подключаем виртуальный монитор" else "Подключаем основной монитор"
-            ScreenPhase.Reconnecting -> "Восстанавливаем видеопоток"
-            ScreenPhase.FirstFrame, ScreenPhase.Playing -> "Ждём первый кадр"
+            ScreenPhase.Opening -> if (mode == "extend") stringResource(R.string.sd_opening_virtual_display) else stringResource(R.string.sd_opening_main_display)
+            ScreenPhase.Reconnecting -> stringResource(R.string.sd_reconnecting_stream)
+            ScreenPhase.FirstFrame, ScreenPhase.Playing -> stringResource(R.string.sd_waiting_first_frame)
         }
         AnimatedContent(
             targetState = title,
@@ -252,7 +254,7 @@ private fun BoxScope.ScreenButtons(conn: Connection, autoHide: AutoHideState, mo
 @Composable
 private fun ModeToggle(mode: String, enabled: Boolean, onMode: (String) -> Unit) {
     Row(Modifier.glass(RoundedCornerShape(22.dp)).padding(4.dp)) {
-        listOf("extend" to "Расширить", "mirror" to "Дублировать").forEach { (k, name) ->
+        listOf("extend" to stringResource(R.string.sd_extend), "mirror" to stringResource(R.string.sd_mirror)).forEach { (k, name) ->
             val active = mode == k
             Text(
                 name, color = if (active) Glass.Text else Glass.TextDim, fontSize = 14.sp,
@@ -333,4 +335,15 @@ private fun KeyboardField(conn: Connection, open: Boolean) {
     } else {
         LaunchedEffect(Unit) { kb?.hide() }
     }
+}
+
+@Composable
+private fun localizeVideoError(message: String): String = when (message) {
+    "Нет связи с компьютером" -> stringResource(R.string.sd_pc_offline)
+    "Первый кадр не получен. Попробуйте подключиться ещё раз." -> stringResource(R.string.sd_missing_first_frame)
+    "ПК закрыл соединение" -> stringResource(R.string.sd_video_pc_closed)
+    "ПК отказал" -> stringResource(R.string.sd_video_pc_refused)
+    "ПК старой версии — обновите SideDeck на компьютере" -> stringResource(R.string.sd_video_old_pc)
+    "Некорректный размер видеопотока" -> stringResource(R.string.sd_video_invalid_size)
+    else -> if (message.startsWith("Декодер: ")) stringResource(R.string.sd_video_decoder, message.removePrefix("Декодер: ")) else message
 }

@@ -182,7 +182,7 @@ public sealed class Server : IAsyncDisposable
                 case "hello" when c.IsLocal:
                 case "pair" when c.IsLocal || _pairing.TryCode((string?)m["code"]):
                     var token = Pairing.NewToken();
-                    c.Name = Clean((string?)m["device"]) ?? "телефон";
+                    c.Name = Clean((string?)m["device"]) ?? Lang.T("телефон", "phone");
                     c.TokenId = DeviceAuth.TokenId(token);
                     _cfg.AddDevice(token, c.Name);
                     ConfigStore.Save(_cfg);
@@ -191,8 +191,8 @@ public sealed class Server : IAsyncDisposable
                     return;
                 case "pair":
                     await c.SendAsync(_pairing.IsLocked
-                        ? new { t = "error", code = "locked", msg = "Слишком много неверных кодов — подождите 30 секунд и откройте новый код в трее" }
-                        : new { t = "error", code = "bad_code", msg = "Неверный код" });
+                        ? new { t = "error", code = "locked", msg = Lang.T("Слишком много неверных кодов — подождите 30 секунд и откройте новый код в трее", "Too many wrong codes — wait 30 seconds and open a new code in the tray") }
+                        : new { t = "error", code = "bad_code", msg = Lang.T("Неверный код", "Wrong code") });
                     return;
                 default:
                     await c.SendAsync(new { t = "need_pair", local = c.IsLocal });
@@ -257,6 +257,12 @@ public sealed class Server : IAsyncDisposable
         if (m["coverLookup"] is JsonValue cl && cl.TryGetValue<bool>(out var cover)) { cfg.CoverLookup = cover; any = true; }
         if (m["autoOpen"] is JsonValue ao && ao.TryGetValue<bool>(out var open)) { cfg.AutoOpen = open; any = true; }
         if (m["lyricsLookup"] is JsonValue ll && ll.TryGetValue<bool>(out var lyr)) { cfg.LyricsLookup = lyr; any = true; }
+        // Язык интерфейса ПК — тот же, что выбран на телефоне. Сохраняем, только если изменился.
+        if (m["lang"] is JsonValue lg && lg.TryGetValue<string>(out var tag) && tag is "ru" or "en")
+        {
+            if (cfg.Language != tag) { cfg.Language = tag; any = true; }
+            Lang.Set(tag);
+        }
         return any;
     }
 
@@ -513,7 +519,7 @@ public sealed class Server : IAsyncDisposable
 
     async Task SaveTiles(Client c, JsonArray? arr)
     {
-        if (arr is null || arr.Count > 60) { await c.SendAsync(new { t = "error", msg = "Слишком много кнопок" }); return; }
+        if (arr is null || arr.Count > 60) { await c.SendAsync(new { t = "error", msg = Lang.T("Слишком много кнопок", "Too many buttons") }); return; }
         var tiles = arr.Deserialize<List<Tile>>(ConfigStore.Options) ?? new();
         foreach (var t in tiles)
         {

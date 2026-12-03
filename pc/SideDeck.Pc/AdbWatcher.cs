@@ -15,7 +15,7 @@ public sealed class AdbWatcher(AppConfig cfg) : IDisposable
     readonly CancellationTokenSource _cts = new();
     readonly HashSet<string> _ready = new();
     public string? AdbPath { get; private set; }
-    public string Status { get; private set; } = "adb не найден";
+    public string Status { get; private set; } = Lang.T("adb не найден", "adb not found");
     public event Action? StatusChanged;
     /// <summary>Текст для уведомления в трее (поставили APK, конфликт подписи). Вызывается из фонового потока.</summary>
     public event Action<string>? Notice;
@@ -45,7 +45,7 @@ public sealed class AdbWatcher(AppConfig cfg) : IDisposable
         AdbPath = _preferred = FindAdb(_configured);
         if (AdbPath is null) { Log.Write("adb не найден — USB недоступен, работает только Wi-Fi"); return; }
         Log.Write($"adb: {AdbPath}");
-        Status = "USB: телефона нет";
+        Status = Lang.T("USB: телефона нет", "USB: no phone");
         _ = Task.Run(Loop);
     }
 
@@ -304,7 +304,7 @@ public sealed class AdbWatcher(AppConfig cfg) : IDisposable
                     else _apkPending[serial] = attempts;
                 }
                 var wireless = devices.Count(IsWireless);
-                var st = wireless > 0 ? $"USB: {devices.Count - wireless}, Wi-Fi: {wireless}" : devices.Count == 0 ? "USB: телефона нет" : $"USB: {devices.Count} подкл.";
+                var st = wireless > 0 ? $"USB: {devices.Count - wireless}, Wi-Fi: {wireless}" : devices.Count == 0 ? Lang.T("USB: телефона нет", "USB: no phone") : Lang.T($"USB: {devices.Count} подкл.", $"USB: {devices.Count} connected");
                 if (st != Status) { Status = st; StatusChanged?.Invoke(); }
             }
             catch (Exception e) { Log.Write("adb: " + e.Message); }

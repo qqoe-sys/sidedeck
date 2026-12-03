@@ -6,7 +6,8 @@ namespace SideDeck.Pc;
 public sealed record SensorSnapshot(
     string? CpuName, float? CpuTemp, float? CpuLoad, float? CpuClock, float? CpuPower,
     string? GpuName, float? GpuTemp, float? GpuHotspot, float? GpuLoad, float? GpuClock, float? GpuPower,
-    float? VramUsed, float? VramTotal, float? RamUsed, float? RamTotal);
+    float? VramUsed, float? VramTotal, float? RamUsed, float? RamTotal,
+    float? VramTemp = null, float? RamTemp = null);
 
 /// <summary>Чтение датчиков через LibreHardwareMonitor. Обновляется раз в секунду.</summary>
 public sealed class Sensors : IDisposable
@@ -26,7 +27,7 @@ public sealed class Sensors : IDisposable
             var gpu = _pc.Hardware.FirstOrDefault(h => h.HardwareType is HardwareType.GpuAmd or HardwareType.GpuNvidia &&
                                                       !h.Name.Contains("Radeon(TM) Graphics", StringComparison.OrdinalIgnoreCase))
                       ?? _pc.Hardware.FirstOrDefault(h => h.HardwareType is HardwareType.GpuAmd or HardwareType.GpuNvidia or HardwareType.GpuIntel);
-            var mem = _pc.Hardware.FirstOrDefault(h => h.HardwareType == HardwareType.Memory);
+            var memory = _pc.Hardware.Where(h => h.HardwareType == HardwareType.Memory).SelectMany(All);
 
             var (ramUsed, ramTotal) = Ram();
 
@@ -45,7 +46,9 @@ public sealed class Sensors : IDisposable
                 Pick(gpu, SensorType.SmallData, "GPU Memory Used", "Memory Used"),
                 Pick(gpu, SensorType.SmallData, "GPU Memory Total", "Memory Total"),
                 ramUsed,
-                ramTotal);
+                ramTotal,
+                VramTemperature(gpu),
+                MaxDimmTemperature(memory));
         }
         catch (Exception e)
         {
@@ -53,6 +56,33 @@ public sealed class Sensors : IDisposable
             return new SensorSnapshot(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
         }
     }
+
+    static float? VramTemperature(IHardware? gpu) => gpu is null ? null :
+        PickVramTemperature(All(gpu).Where(s => s.SensorType == SensorType.Temperature).Select(s => (s.Name, s.Value)));
+
+    // Датчики планок DDR5 (термодатчик в SPD-хабе) библиотека отдаёт как отдельные устройства типа Memory
+    // (читаются через SMBus — нужны права админа и драйвер PawnIO). Берём самую горячую планку.
+    static float? MaxDimmTemperature(IEnumerable<ISensor> memory) =>
+        HottestPlausible(memory.Where(s => s.SensorType == SensorType.Temperature).Select(s => s.Value));
+
+    /// <summary>
+    /// Температура видеопамяти: «GPU Memory Junction» (NVIDIA) или «GPU Memory» (AMD, проверено на RX 9070 XT).
+    /// Нули и явный мусор (≥ 150 °C) — «нет датчика».
+    /// </summary>
+    public static float? PickVramTemperature(IEnumerable<(string Name, float? Value)> temperatures)
+    {
+        var list = temperatures.ToList();
+        foreach (var name in new[] { "GPU Memory Junction", "GPU Memory" })
+            if (HottestPlausible(list.Where(s => s.Name.Equals(name, StringComparison.OrdinalIgnoreCase)).Select(s => s.Value)) is { } t)
+                return t;
+        return null;
+    }
+
+    /// <summary>Самое большое правдоподобное значение (0 &lt; t &lt; 150 °C), округлённое до 0,1; нет таких — null.</summary>
+    public static float? HottestPlausible(IEnumerable<float?> values) => values
+        .Where(v => v is { } t && float.IsFinite(t) && t > 0 && t < 150)
+        .Select(v => (float?)MathF.Round(v!.Value, 1))
+        .DefaultIfEmpty().Max();
 
     /// <summary>ОЗУ прямо у Windows (ГБ): точнее датчиков библиотеки и не требует прав.</summary>
     static (float? used, float? total) Ram()

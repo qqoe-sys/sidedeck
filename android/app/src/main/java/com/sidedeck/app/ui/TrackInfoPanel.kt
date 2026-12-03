@@ -1,5 +1,7 @@
 package com.sidedeck.app.ui
 
+import com.sidedeck.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -36,15 +38,16 @@ fun InfoButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
  */
 @Composable
 fun TrackInfoPanel(info: TrackInfo, accent: Color, onClose: () -> Unit, modifier: Modifier = Modifier) {
+    val resources = androidx.compose.ui.platform.LocalResources.current
     val rows = buildList {
-        info.album?.let { add("Альбом" to it) }
-        add("Тип" to (info.kind ?: "Альбом"))
-        info.date?.let { add("Дата выхода" to formatDate(it)) }
-        info.genre?.let { add("Жанр" to it) }
-        info.track?.let { t -> add("Номер" to (info.tracks?.let { "$t из $it" } ?: "$t")) }
-        info.label?.let { add("Лейбл" to it) }
+        info.album?.let { add(resources.getString(R.string.sd_album) to it) }
+        add(resources.getString(R.string.sd_track_type) to (info.kind ?: resources.getString(R.string.sd_album)))
+        info.date?.let { add(resources.getString(R.string.sd_release_date) to formatDate(it)) }
+        info.genre?.let { add(resources.getString(R.string.sd_genre) to it) }
+        info.track?.let { t -> add(resources.getString(R.string.sd_track_number) to (info.tracks?.let { resources.getString(R.string.sd_track_of, t, it) } ?: "$t")) }
+        info.label?.let { add(resources.getString(R.string.sd_label) to it) }
         info.isrc?.let { add("ISRC" to it) }
-        info.bpm?.let { add("Темп" to "$it BPM") }
+        info.bpm?.let { add(resources.getString(R.string.sd_tempo) to "$it BPM") }
     }
     Column(
         modifier.glass(RoundedCornerShape(24.dp), fill = Color(0xE6141821)) // почти непрозрачно: поверх текста карточки
@@ -54,7 +57,7 @@ fun TrackInfoPanel(info: TrackInfo, accent: Color, onClose: () -> Unit, modifier
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("О треке", color = Glass.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.sd_track_info), color = Glass.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             if (info.explicit == true) Box(
                 Modifier.padding(start = 8.dp).clip(RoundedCornerShape(4.dp)).background(accent.copy(alpha = 0.85f))
                     .padding(horizontal = 5.dp, vertical = 1.dp),

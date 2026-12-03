@@ -1,9 +1,13 @@
 package com.sidedeck.app.ui
 
+import com.sidedeck.app.R
+import androidx.compose.ui.res.stringResource
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -70,7 +74,7 @@ private val FPS_PANEL_MAX_PORTRAIT = 320.dp
  * (или любая программа выводит кадры). Блок появляется и прячется сам, плавно.
  */
 @Composable
-fun SensorsMode(state: UiState, conn: Connection) {
+fun SensorsMode(state: UiState, conn: Connection, controlsVisible: Boolean) {
     // Просим ПК считать FPS, пока экран открыт и виден (и заново — после переподключения).
     // Уход с экрана, обрыв связи или сворачивание → gameOn(false): ПК не считает FPS впустую.
     val on = rememberStreamOn(state.link)
@@ -101,8 +105,10 @@ fun SensorsMode(state: UiState, conn: Connection) {
     val cpuTrace = remember(history) { history.map { it.cpu } }
     val gpuTrace = remember(history) { history.map { it.gpu } }
     val scrollState = rememberScrollState()
-    BoxWithConstraints(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 70.dp, bottom = 16.dp)) {
+    val topInset = animateDpAsState(if (controlsVisible) 70.dp else 16.dp, tween(220), label = "sensorTopInset")
+    BoxWithConstraints(Modifier.fillMaxSize()) {
         val landscape = maxWidth > maxHeight
+        val availableHeight = maxHeight - topInset.value - 16.dp
         // Делим высоту: при крупном системном шрифте всё выше — учитываем его.
         val fs = LocalDensity.current.fontScale.coerceAtLeast(1f)
         // В горизонтали зазоры чуть меньше (10 вместо 12): вместе с низким блоком FPS это даёт M21 место без прокрутки.
@@ -110,27 +116,29 @@ fun SensorsMode(state: UiState, conn: Connection) {
         val gap = if (landscape) 10.dp else 12.dp
         val fpsMin = (if (landscape) FPS_PANEL_MIN_LANDSCAPE else FPS_PANEL_MIN_PORTRAIT) * fs
         val fpsMax = (if (landscape) FPS_PANEL_MAX_LANDSCAPE else FPS_PANEL_MAX_PORTRAIT) * fs
-        val cardsMin = (if (landscape) CARDS_MIN_LANDSCAPE else CARDS_MIN_PORTRAIT) * fs
-        val spare = maxHeight - fpsMin - cardsMin - RAM_BAR_HEIGHT * fs - gap * 2
+        val cardsMin = ((if (landscape) CARDS_MIN_LANDSCAPE else CARDS_MIN_PORTRAIT) +
+            if (s.vramTemp == null) 0.dp else if (landscape) 20.dp else 40.dp) * fs
+        val spare = availableHeight - fpsMin - cardsMin - RAM_BAR_HEIGHT * fs - gap * 2
         // Не влезает (крупный системный шрифт, очень низкий экран) — страница прокручивается, блоки в наименьшей высоте.
-        val scroll = showFps && spare < 0.dp
+        val scroll = if (showFps) spare < 0.dp else availableHeight < cardsMin + RAM_BAR_HEIGHT * fs + gap
         // Запас высоты делим пополам между FPS и карточками (FPS — не выше fpsMax)
         val fpsHeight = if (spare > 0.dp) minOf(fpsMin + spare * 0.5f, maxOf(fpsMin, fpsMax)) else fpsMin
         val cpu: @Composable (Modifier) -> Unit = { m ->
-            HwCard(m, "Процессор", "cpu", Icons.Rounded.Memory, s.cpuName, s.cpuTemp, s.cpuLoad, listOf(
-                "Частота" to fmt(s.cpuClock, " МГц"), "Мощность" to fmt(s.cpuPower, " Вт"),
+            HwCard(m, stringResource(R.string.sd_cpu), "cpu", Icons.Rounded.Memory, s.cpuName, s.cpuTemp, s.cpuLoad, listOf(
+                stringResource(R.string.sd_clock_speed) to fmt(s.cpuClock, stringResource(R.string.sd_unit_mhz)), stringResource(R.string.sd_power) to fmt(s.cpuPower, stringResource(R.string.sd_unit_w)),
             ), cpuTrace, Color(0xFFF4B46C))
         }
         val gpu: @Composable (Modifier) -> Unit = { m ->
-            HwCard(m, "Видеокарта", "gpu", Icons.Rounded.DeveloperBoard, s.gpuName, s.gpuTemp, s.gpuLoad, listOf(
-                "Hot Spot" to fmt(s.gpuHotspot, " °C"), "Частота" to fmt(s.gpuClock, " МГц"),
-                "Мощность" to fmt(s.gpuPower, " Вт"),
-                "Видеопамять" to if (s.vramUsed != null && s.vramTotal != null) "%.1f / %.0f ГБ".format(s.vramUsed / 1024, s.vramTotal / 1024) else fmt(s.vramUsed?.div(1024), " ГБ", 1),
-            ), gpuTrace, Color(0xFF8CB8F8))
+            HwCard(m, stringResource(R.string.sd_gpu), "gpu", Icons.Rounded.DeveloperBoard, s.gpuName, s.gpuTemp, s.gpuLoad, listOf(
+                "Hot Spot" to fmt(s.gpuHotspot, " °C"), stringResource(R.string.sd_clock_speed) to fmt(s.gpuClock, stringResource(R.string.sd_unit_mhz)),
+                stringResource(R.string.sd_power) to fmt(s.gpuPower, stringResource(R.string.sd_unit_w)),
+                stringResource(R.string.sd_vram) to if (s.vramUsed != null && s.vramTotal != null) stringResource(R.string.sd_memory_usage, s.vramUsed / 1024, s.vramTotal / 1024) else fmt(s.vramUsed?.div(1024), stringResource(R.string.sd_unit_gb), 1),
+            ) + listOfNotNull(s.vramTemp?.let { stringResource(R.string.sd_vram_temp) to fmt(it, " °C") }), gpuTrace, Color(0xFF8CB8F8))
         }
         // Одно и то же дерево при прокрутке и без неё (меняются только модификаторы) — анимация блока FPS не обрывается.
         Column(
-            Modifier.fillMaxSize().then(if (scroll) Modifier.verticalScroll(scrollState) else Modifier),
+            Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = topInset.value, bottom = 16.dp)
+                .then(if (scroll) Modifier.verticalScroll(scrollState) else Modifier),
             verticalArrangement = Arrangement.spacedBy(gap),
         ) {
             AnimatedVisibility(
@@ -147,18 +155,18 @@ fun SensorsMode(state: UiState, conn: Connection) {
             } else Column(cardsMod, verticalArrangement = Arrangement.spacedBy(gap)) {
                 cpu(Modifier.weight(1f).fillMaxWidth()); gpu(Modifier.weight(1f).fillMaxWidth())
             }
-            RamBar(s.ramUsed, s.ramTotal)
+            RamBar(s.ramUsed, s.ramTotal, s.ramTemp)
         }
     }
 }
 
 /** Полоса ОЗУ во всю ширину: занято / всего. */
 @Composable
-private fun RamBar(used: Float?, total: Float?) {
+private fun RamBar(used: Float?, total: Float?, temperature: Float?) {
     val frac by animateFloatAsState(if (used != null && total != null && used.isFinite() && total.isFinite() && total > 0) (used / total).coerceIn(0f, 1f) else 0f, label = "ram")
     Row(Modifier.fillMaxWidth().glass(CircleShape).padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         AppIcon("ram", Icons.Rounded.Storage, 20.dp, Glass.TextDim)
-        Text("ОЗУ", color = Glass.TextDim, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(start = 8.dp, end = 12.dp))
+        Text(stringResource(R.string.sd_ram), color = Glass.TextDim, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(start = 8.dp, end = 12.dp))
         Canvas(Modifier.weight(1f).height(8.dp)) {
             drawRoundRect(Color.White.copy(0.12f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2))
             drawRoundRect(
@@ -166,10 +174,17 @@ private fun RamBar(used: Float?, total: Float?) {
                 size = size.copy(width = size.width * frac), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2),
             )
         }
-        Text(
-            if (used != null && total != null) "%.1f / %.0f ГБ".format(used, total) else "—",
-            color = Glass.Text, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 12.dp),
+        RollingText(
+            if (used != null && total != null) stringResource(R.string.sd_memory_usage, used, total) else "—",
+            TextStyle(color = Glass.Text, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, fontFamily = Manrope),
+            Modifier.padding(start = 12.dp),
         )
+        // Температура планок (датчик на модулях DDR5); нет датчика или драйвера — не показываем вовсе.
+        if (temperature != null) {
+            val color by animateColorAsState(tempColor(temperature), tween(450), label = "ramTemp")
+            RollingText(fmt(temperature, " °C"), TextStyle(color = color, fontSize = 14.sp, lineHeight = 20.sp, fontFamily = Manrope),
+                Modifier.padding(start = 10.dp))
+        }
     }
 }
 
@@ -212,18 +227,21 @@ private fun HwCard(
                 Modifier.weight(0.43f).padding(end = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 6.dp),
             ) {
-                Text(
-                    fmt(temperature, "°"), color = Glass.Text, fontFamily = Manrope,
-                    fontSize = if (smallDigits) 38.sp else 48.sp,
-                    lineHeight = if (smallDigits) 40.sp else 50.sp,
-                    fontWeight = FontWeight.Light, maxLines = 1, softWrap = false,
+                RollingText(
+                    fmt(temperature, "°"),
+                    TextStyle(
+                        color = Glass.Text, fontFamily = Manrope,
+                        fontSize = if (smallDigits) 38.sp else 48.sp,
+                        lineHeight = if (smallDigits) 40.sp else 50.sp,
+                        fontWeight = FontWeight.Light,
+                    ),
                 )
                 Canvas(Modifier.fillMaxWidth().height(3.dp)) {
                     val radius = CornerRadius(size.height / 2f)
                     drawRoundRect(Color.White.copy(alpha = 0.12f), cornerRadius = radius)
                     drawRoundRect(color.value, size = size.copy(width = size.width * fill.value), cornerRadius = radius)
                 }
-                Text("Нагрузка " + fmt(load, "%"), color = Glass.TextDim, fontSize = 12.sp, maxLines = 1)
+                RollingText(stringResource(R.string.sd_load_pct, fmt(load, "%")), TextStyle(color = Glass.TextDim, fontSize = 12.sp, fontFamily = Manrope))
                 if (showGraph) LoadTrace(trace, traceColor, Modifier.fillMaxWidth().height(if (compact) 16.dp else 27.dp))
             }
             Column(Modifier.weight(0.57f)) {
@@ -246,7 +264,7 @@ private fun HwCard(
                             label, color = Glass.TextDim, fontSize = 12.sp, lineHeight = 15.sp,
                             modifier = Modifier.weight(1f).padding(end = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
-                        Text(value, color = Glass.Text, fontSize = 12.sp, lineHeight = 15.sp, maxLines = 1, softWrap = false)
+                        RollingText(value, TextStyle(color = Glass.Text, fontSize = 12.sp, lineHeight = 15.sp, fontFamily = Manrope))
                     }
                 }
             }
@@ -255,13 +273,13 @@ private fun HwCard(
 }
 
 @Composable
-private fun LoadTrace(samples: List<Float?>, color: Color, modifier: Modifier) {
+internal fun LoadTrace(samples: List<Float?>, color: Color, modifier: Modifier, capacity: Int = LOAD_HISTORY_SIZE) {
     Box(modifier.drawWithCache {
         val line = Path()
         val inset = 2.dp.toPx()
         val graphWidth = (size.width - inset * 2).coerceAtLeast(0f)
         val graphHeight = (size.height - inset * 2).coerceAtLeast(0f)
-        val step = graphWidth / (LOAD_HISTORY_SIZE - 1)
+        val step = graphWidth / (capacity - 1)
         var previousValid = false
         var lastPoint: Offset? = null
         samples.forEachIndexed { index, sample ->
@@ -270,7 +288,7 @@ private fun LoadTrace(samples: List<Float?>, color: Color, modifier: Modifier) {
                 lastPoint = null
             } else {
                 val point = Offset(
-                    inset + (LOAD_HISTORY_SIZE - samples.size + index) * step,
+                    inset + (capacity - samples.size + index) * step,
                     inset + graphHeight * (1f - sample.coerceIn(0f, 100f) / 100f),
                 )
                 if (previousValid) line.lineTo(point.x, point.y) else line.moveTo(point.x, point.y)

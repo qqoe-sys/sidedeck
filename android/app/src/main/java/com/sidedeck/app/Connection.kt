@@ -88,6 +88,7 @@ data class Sensors(
     val gpuLoad: Float? = null, val gpuClock: Float? = null, val gpuPower: Float? = null,
     val vramUsed: Float? = null, val vramTotal: Float? = null,
     val ramUsed: Float? = null, val ramTotal: Float? = null,
+    val vramTemp: Float? = null, val ramTemp: Float? = null,
 ) {
     companion object {
         private fun JSONObject.f(k: String): Float? = if (isNull(k) || !has(k)) null else optDouble(k).toFloat()
@@ -96,6 +97,7 @@ data class Sensors(
             o.s("cpuName"), o.f("cpuTemp"), o.f("cpuLoad"), o.f("cpuClock"), o.f("cpuPower"),
             o.s("gpuName"), o.f("gpuTemp"), o.f("gpuHotspot"), o.f("gpuLoad"), o.f("gpuClock"), o.f("gpuPower"),
             o.f("vramUsed"), o.f("vramTotal"), o.f("ramUsed"), o.f("ramTotal"),
+            o.f("vramTemp"), o.f("ramTemp"),
         )
     }
 }
@@ -117,14 +119,25 @@ data class MediaInfo(
 
 enum class LinkState { Searching, Connecting, NeedCode, Connected }
 
+/** Язык интерфейса из настроек; не выбран — русский для телефонов на русском (и соседних языках), иначе английский. */
+fun savedUiLanguage(prefs: android.content.SharedPreferences): String =
+    prefs.getString("ui.language", null) ?: defaultUiLanguage(java.util.Locale.getDefault().language)
+
+fun defaultUiLanguage(systemLanguage: String): String =
+    if (systemLanguage in setOf("ru", "be", "uk", "kk")) "ru" else "en"
+
 data class UiState(
     val link: LinkState = LinkState.Searching,
     val via: String = "",            // "USB" или IP по Wi-Fi
     val pcName: String = "",
     val tiles: List<Tile> = emptyList(),
     val sensors: Sensors = Sensors(),
+    /** Нагрузка GPU за последние GPU_TREND_SIZE секунд — мини-график на плитке «Датчики» главного экрана. */
+    val gpuTrend: List<Float?> = emptyList(),
     val media: MediaInfo = MediaInfo(),
     val error: String? = null,
+    /** Код ошибки от ПК (bad_code, locked) — текст по нему берётся на языке телефона. */
+    val errorCode: String? = null,
     val apps: List<PcApp>? = null, // null — ещё не загружены
     val game: GameInfo = GameInfo(),
     val wallpaper: ByteArray? = null, // текущие обои рабочего стола ПК (JPEG)
@@ -340,8 +353,9 @@ class Connection(private val ctx: Context, private val scope: CoroutineScope) {
                 _state.update {
                     it.copy(link = LinkState.Connected, pcName = m.optString("name"), error = null, coverLookup = cover, autoOpen = auto,
                         lyricsLookup = optBool(m, "lyricsLookup"), yandex = optBool(m, "yandex"),
-                        analyzer = optBool(m, "analyzer"))
+                        analyzer = optBool(m, "analyzer"), errorCode = null)
                 }
+                sendLanguage() // ПК показывает трей и сообщения на том же языке, что и телефон
             }
             // ПК поменял переключатели сам (подключили/отключили Яндекс в трее).
             "settings_state" -> _state.update {
@@ -383,12 +397,17 @@ class Connection(private val ctx: Context, private val scope: CoroutineScope) {
                     if (p == null || p.key != key || shouldReplaceArt(p.hq, hq)) pendingArt = ArtEntry(key, bytes, hq)
                 }
             }
-            "error" -> _state.update { it.copy(error = m.optString("msg")) }
+            "error" -> _state.update { it.copy(error = m.optString("msg"), errorCode = m.optString("code").ifEmpty { null }) }
             "tiles" -> {
                 val arr = m.optJSONArray("tiles") ?: JSONArray()
                 _state.update { it.copy(tiles = (0 until arr.length()).map { i -> Tile.from(arr.getJSONObject(i)) }) }
             }
-            "sensors" -> m.optJSONObject("s")?.let { s -> _state.update { it.copy(sensors = Sensors.from(s)) } }
+            "sensors" -> m.optJSONObject("s")?.let { s ->
+                _state.update {
+                    val sensors = Sensors.from(s)
+                    it.copy(sensors = sensors, gpuTrend = appendCapped(it.gpuTrend, sensors.gpuLoad, GPU_TREND_SIZE))
+                }
+            }
             "wallpaper" -> {
                 val jpg = runCatching { android.util.Base64.decode(m.optString("jpg"), 0) }.getOrNull()
                 if (jpg != null) _state.update { it.copy(wallpaper = jpg) }
@@ -445,6 +464,11 @@ class Connection(private val ctx: Context, private val scope: CoroutineScope) {
     // ---------- Команды на ПК ----------
 
     private fun send(o: JSONObject) { ws?.send(o.toString()) }
+
+    /** Сообщить ПК язык интерфейса (выбранный на телефоне). Старый ПК незнакомое поле lang просто пропускает. */
+    fun sendLanguage() {
+        send(JSONObject().put("t", "settings").put("lang", savedUiLanguage(prefs)))
+    }
     fun sendCode(code: String) {
         synchronized(socketLock) {
             if (_state.value.link != LinkState.NeedCode) return

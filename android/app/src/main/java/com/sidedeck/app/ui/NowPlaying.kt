@@ -1,5 +1,7 @@
 package com.sidedeck.app.ui
 
+import com.sidedeck.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -24,7 +26,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.sidedeck.app.nowPlayingLabel
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -55,7 +56,7 @@ fun NowPlayingStatus(playing: Boolean, accent: Color, modifier: Modifier = Modif
         }
         Spacer(Modifier.width(9.dp))
         Text(
-            nowPlayingLabel(playing), color = Glass.TextDim, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+            stringResource(if (playing) R.string.sd_now_playing else R.string.sd_paused), color = Glass.TextDim, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
             letterSpacing = 2.5.sp, maxLines = 1,
         )
     }

@@ -142,7 +142,7 @@ private fun veilFor(small: Bitmap): Float {
  * playing — играет ли трек: на паузе шёлк замирает и не тратит батарею.
  */
 @Composable
-fun MediaBackdrop(cover: Cover?, silk: Boolean, playing: Boolean, fallback: @Composable () -> Unit) {
+fun MediaBackdrop(cover: Cover?, silk: Boolean, playing: Boolean, blurred: Boolean, fallback: @Composable () -> Unit) {
     // OpenGL отказал один раз — дальше до ухода с экрана не пробуем (remember переживает смену трека).
     var glFailed by remember { mutableStateOf(false) }
     // Содержимое Crossfade может быть «старым» замыканием — читаем «играет» через State, чтобы оно всегда было свежим.
@@ -175,8 +175,8 @@ fun MediaBackdrop(cover: Cover?, silk: Boolean, playing: Boolean, fallback: @Com
                 Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = veil.value) })
             }
             is Cover -> Box(Modifier.fillMaxSize().background(Color(0xFF070A16))) {
-                val mod = if (Build.VERSION.SDK_INT >= 31) Modifier.fillMaxSize().blur(48.dp) else Modifier.fillMaxSize()
-                Image(k.backdrop, null, mod, contentScale = ContentScale.Crop, filterQuality = FilterQuality.Low)
+                val mod = if (blurred && Build.VERSION.SDK_INT >= 31) Modifier.fillMaxSize().blur(48.dp) else Modifier.fillMaxSize()
+                Image(if (blurred) k.backdrop else k.full, null, mod, contentScale = ContentScale.Crop, filterQuality = FilterQuality.Low)
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = k.veil)))
             }
         }

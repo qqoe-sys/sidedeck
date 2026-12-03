@@ -1,5 +1,7 @@
 package com.sidedeck.app.ui
 
+import com.sidedeck.app.R
+import androidx.compose.ui.res.stringResource
 import android.os.SystemClock
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
@@ -66,7 +68,7 @@ private fun Block(title: String, modifier: Modifier, trailing: @Composable () ->
 /** «СТЕРЕО-СПЕКТР»: 40 столбиков левого канала вверх от средней линии, правого — вниз (чуть бледнее). */
 @Composable
 internal fun SpectrumBlock(fs: AnalyzerFrameState, accent: Color, modifier: Modifier) {
-    Block("СТЕРЕО-СПЕКТР", modifier, trailing = {
+    Block(stringResource(R.string.sd_stereo_spectrum), modifier, trailing = {
         Text("L ▲ · R ▼", color = Glass.TextFaint, fontSize = 11.sp, maxLines = 1)
     }) { StereoSpectrum(fs, accent, Modifier.fillMaxSize()) }
 }
@@ -107,7 +109,7 @@ private fun StereoSpectrum(fs: AnalyzerFrameState, accent: Color, modifier: Modi
 /** «СПЕКТРОГРАММА»: последние 8 с, новое справа, низ — низкие частоты. */
 @Composable
 internal fun SpectrogramBlock(fs: AnalyzerFrameState, modifier: Modifier) {
-    Block("СПЕКТРОГРАММА", modifier) {
+    Block(stringResource(R.string.sd_spectrogram), modifier) {
         Spacer(
             Modifier.fillMaxSize().graphicsLayer().drawWithCache {
                 val w = size.width.roundToInt()
@@ -136,7 +138,7 @@ internal fun SpectrogramBlock(fs: AnalyzerFrameState, modifier: Modifier) {
 /** «ГРОМКОСТЬ · 30 С»: график LUFS (−60…0) за 30 с с заливкой вниз, справа текущее число. */
 @Composable
 internal fun LoudnessBlock(fs: AnalyzerFrameState, accent: Color, modifier: Modifier) {
-    Block("ГРОМКОСТЬ · 30 С", modifier, trailing = { LoudValue(fs) }) {
+    Block(stringResource(R.string.sd_loudness_30), modifier, trailing = { LoudValue(fs) }) {
         Spacer(
             Modifier.fillMaxSize().graphicsLayer().drawWithCache {
                 val w = size.width
@@ -189,9 +191,9 @@ private fun LoudValue(fs: AnalyzerFrameState) {
 @Composable
 internal fun TempoBlock(fs: AnalyzerFrameState, accent: Color, baseBpm: Int?, modifier: Modifier) {
     Column(modifier) {
-        Caption("ТЕМП")
+        Caption(stringResource(R.string.sd_tempo_upper))
         TempoNumber(fs)
-        if (baseBpm != null) Text("по базе: $baseBpm", color = Glass.TextFaint, fontSize = 12.sp, maxLines = 1)
+        if (baseBpm != null) Text(stringResource(R.string.sd_bpm_database, baseBpm), color = Glass.TextFaint, fontSize = 12.sp, maxLines = 1)
         Spacer(Modifier.height(6.dp))
         BeatDots(fs, accent, Modifier.fillMaxWidth().height(22.dp))
     }
@@ -205,7 +207,7 @@ private fun TempoNumber(fs: AnalyzerFrameState) {
         Text(bpm?.roundToInt()?.toString() ?: "—", color = Glass.Text, fontSize = 34.sp, fontWeight = FontWeight.Light,
             maxLines = 1, modifier = Modifier.alignByBaseline(), style = TextStyle(fontFeatureSettings = "tnum", lineHeight = 38.sp))
         Spacer(Modifier.width(6.dp))
-        Text(if (bpm != null) "BPM" else "ловлю темп…", color = Glass.TextDim, fontSize = 12.sp, maxLines = 1,
+        Text(if (bpm != null) "BPM" else stringResource(R.string.sd_tempo_detecting), color = Glass.TextDim, fontSize = 12.sp, maxLines = 1,
             modifier = Modifier.alignByBaseline())
     }
 }
@@ -258,7 +260,7 @@ private fun BeatDots(fs: AnalyzerFrameState, accent: Color, modifier: Modifier) 
 internal fun LevelMeters(fs: AnalyzerFrameState, accent: Color, modifier: Modifier) {
     val tick = fs.tick
     Column(modifier) {
-        Caption("УРОВНИ")
+        Caption(stringResource(R.string.sd_levels))
         Spacer(Modifier.height(4.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.height(30.dp), verticalArrangement = Arrangement.SpaceAround) {
@@ -315,7 +317,7 @@ internal fun LevelMeters(fs: AnalyzerFrameState, accent: Color, modifier: Modifi
 internal fun BalanceBar(fs: AnalyzerFrameState, accent: Color, modifier: Modifier) {
     val tick = fs.tick
     Column(modifier) {
-        Caption("БАЛАНС")
+        Caption(stringResource(R.string.sd_balance))
         Spacer(Modifier.height(4.dp))
         Spacer(
             Modifier.fillMaxWidth().height(14.dp).graphicsLayer().drawWithCache {
@@ -332,7 +334,7 @@ internal fun BalanceBar(fs: AnalyzerFrameState, accent: Color, modifier: Modifie
                 }
             },
         )
-        EndLabels("Л", "П")
+        EndLabels(stringResource(R.string.sd_left), stringResource(R.string.sd_right))
     }
 }
 
@@ -341,7 +343,7 @@ internal fun BalanceBar(fs: AnalyzerFrameState, accent: Color, modifier: Modifie
 internal fun WidthBar(fs: AnalyzerFrameState, accent: Color, modifier: Modifier) {
     val tick = fs.tick
     Column(modifier) {
-        Caption("ШИРИНА")
+        Caption(stringResource(R.string.sd_width))
         Spacer(Modifier.height(4.dp))
         Spacer(
             Modifier.fillMaxWidth().height(14.dp).graphicsLayer().drawWithCache {
@@ -357,7 +359,7 @@ internal fun WidthBar(fs: AnalyzerFrameState, accent: Color, modifier: Modifier)
                 }
             },
         )
-        EndLabels("моно", "широко")
+        EndLabels(stringResource(R.string.sd_mono), stringResource(R.string.sd_wide))
     }
 }
 

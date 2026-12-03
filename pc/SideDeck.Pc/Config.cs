@@ -34,6 +34,8 @@ public sealed class AppConfig
     /// <summary>Открывать приложение на телефоне (adb am start) при подключении и после обновления APK. Переключатель на телефоне.</summary>
     public string? LastWirelessAdbEndpoint { get; set; }
     public bool AutoOpen { get; set; } = true;
+    /// <summary>Язык интерфейса ПК: "ru", "en" или null — по языку Windows. Выбирается на телефоне.</summary>
+    public string? Language { get; set; }
 
     // --- Второй экран ---
     /// <summary>Устарело, не используется: раньше путь к ffmpeg.exe. Свойство оставлено, чтобы старые config.json читались.</summary>
@@ -175,20 +177,20 @@ public static partial class TileRules
     /// <returns>null если кнопка годится, иначе текст ошибки.</returns>
     public static string? Validate(Tile t)
     {
-        if (string.IsNullOrWhiteSpace(t.Id) || t.Id.Length > 32) return "плохой id";
-        if (string.IsNullOrWhiteSpace(t.Title) || t.Title.Length > 40) return "название 1–40 символов";
-        if (t.Icon.Length > 32) return "иконка слишком длинная";
-        if (t.Image is { Length: > 400_000 }) return "картинка слишком большая";
-        if (!ColorRx().IsMatch(t.Color)) return "цвет должен быть в виде #RRGGBB";
-        if (!Types.Contains(t.Type)) return "неизвестный тип";
-        if (t.Value.Length > 500) return "значение слишком длинное";
+        if (string.IsNullOrWhiteSpace(t.Id) || t.Id.Length > 32) return Lang.T("плохой id", "bad id");
+        if (string.IsNullOrWhiteSpace(t.Title) || t.Title.Length > 40) return Lang.T("название 1–40 символов", "name must be 1–40 characters");
+        if (t.Icon.Length > 32) return Lang.T("иконка слишком длинная", "icon is too long");
+        if (t.Image is { Length: > 400_000 }) return Lang.T("картинка слишком большая", "image is too large");
+        if (!ColorRx().IsMatch(t.Color)) return Lang.T("цвет должен быть в виде #RRGGBB", "color must look like #RRGGBB");
+        if (!Types.Contains(t.Type)) return Lang.T("неизвестный тип", "unknown type");
+        if (t.Value.Length > 500) return Lang.T("значение слишком длинное", "value is too long");
         return t.Type switch
         {
-            "media" when !MediaCmds.Contains(t.Value) => "медиа: toggle/next/prev/volup/voldown/mute",
-            "keys" when KeyCombo.Parse(t.Value) is null => "клавиши вида ctrl+shift+m",
-            "url" when !SchemeRx().IsMatch(t.Value.ToLowerInvariant()) => "ссылка вида https://… или steam://…",
-            "run" when string.IsNullOrWhiteSpace(t.Value) => "укажите путь к программе",
-            "app" when string.IsNullOrWhiteSpace(t.Value) => "не выбрана программа",
+            "media" when !MediaCmds.Contains(t.Value) => Lang.T("медиа: toggle/next/prev/volup/voldown/mute", "media: toggle/next/prev/volup/voldown/mute"),
+            "keys" when KeyCombo.Parse(t.Value) is null => Lang.T("клавиши вида ctrl+shift+m", "keys like ctrl+shift+m"),
+            "url" when !SchemeRx().IsMatch(t.Value.ToLowerInvariant()) => Lang.T("ссылка вида https://… или steam://…", "link like https://… or steam://…"),
+            "run" when string.IsNullOrWhiteSpace(t.Value) => Lang.T("укажите путь к программе", "enter the program path"),
+            "app" when string.IsNullOrWhiteSpace(t.Value) => Lang.T("не выбрана программа", "no program selected"),
             _ => null,
         };
     }

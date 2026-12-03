@@ -1,5 +1,7 @@
 package com.sidedeck.app.ui
 
+import com.sidedeck.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -168,7 +170,7 @@ fun MediaMode(
 private fun Page2Pill(choice: String, accent: Color, onChoose: (String) -> Unit) {
     val bpm = choice == "analyzer"
     Row(Modifier.height(34.dp).glass(CircleShape).padding(3.dp), verticalAlignment = Alignment.CenterVertically) {
-        PillOption("Текст", !bpm, accent) { onChoose("lyrics") }
+        PillOption(stringResource(R.string.sd_lyrics), !bpm, accent) { onChoose("lyrics") }
         PillOption("BPM", bpm, accent) { onChoose("analyzer") }
     }
 }
@@ -392,8 +394,8 @@ private fun Info(
 ) {
     Column(modifier, verticalArrangement = Arrangement.Center) {
         if (!m.has) {
-            Text("Сейчас ничего не играет", color = Glass.Text, fontSize = 24.sp, fontWeight = FontWeight.Light)
-            Text("Включите музыку или видео на компьютере — здесь появится управление.", color = Glass.TextDim,
+            Text(stringResource(R.string.sd_nothing_playing), color = Glass.Text, fontSize = 24.sp, fontWeight = FontWeight.Light)
+            Text(stringResource(R.string.sd_media_hint), color = Glass.TextDim,
                 fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
             return@Column
         }
@@ -413,7 +415,7 @@ private fun Info(
             ) { (title, artist, album) ->
                 Column {
                     Text(
-                        title.ifBlank { "Без названия" }, color = Glass.Text, fontSize = 26.sp, fontWeight = FontWeight.SemiBold,
+                        title.ifBlank { stringResource(R.string.sd_untitled) }, color = Glass.Text, fontSize = 26.sp, fontWeight = FontWeight.SemiBold,
                         lineHeight = 30.sp, maxLines = titleLines, overflow = TextOverflow.Ellipsis,
                     )
                     if (artist.isNotBlank()) Text(
@@ -654,14 +656,12 @@ private fun Controls(m: MediaInfo, conn: Connection, accent: Color) {
     }
 }
 
-/** Круглая кнопка с «нажатием»: пока палец на ней — масштаб 0,92 (только слой, без перекомпоновки). */
+/** Круглая кнопка с «пружинкой»: сжимается под пальцем и пружинит обратно (только слой, без перекомпоновки). */
 @Composable
 private fun PressButton(size: Dp, onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.92f else 1f, tween(110), label = "press")
     Box(
-        Modifier.size(size).graphicsLayer { scaleX = scale; scaleY = scale }.clip(CircleShape).then(modifier)
+        Modifier.size(size).springPress(source, 0.88f).clip(CircleShape).then(modifier)
             .clickable(interactionSource = source, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { content() }

@@ -11,3 +11,19 @@ const val FPS_HIDE_MS = 3000L
  */
 fun fpsVisible(hasFps: Boolean, lastFpsAtMs: Long, nowMs: Long): Boolean =
     hasFps || (lastFpsAtMs > 0 && nowMs - lastFpsAtMs < FPS_HIDE_MS)
+
+private val NUMBER = Regex("[-−]?\\d+(?:[.,]\\d+)?")
+
+/**
+ * Первое число в строке: «67 °C» → 67, «−3,5 LUFS» → −3.5, «—» → null.
+ * По нему «перекатывающиеся» цифры понимают, выросло значение или уменьшилось.
+ */
+fun leadingNumber(s: String): Float? =
+    NUMBER.find(s)?.value?.replace('−', '-')?.replace(',', '.')?.toFloatOrNull()
+
+/** Сколько последних замеров нагрузки GPU держать для мини-графика на плитке «Датчики» (1 замер в секунду). */
+const val GPU_TREND_SIZE = 24
+
+/** Добавить замер в хвост истории, отбросив самые старые сверх size. */
+fun <T> appendCapped(history: List<T>, value: T, size: Int): List<T> =
+    if (history.size < size) history + value else history.drop(history.size - size + 1) + value

@@ -14,7 +14,7 @@ sealed class YandexDialog : Form
 
     public YandexDialog(YandexToken token, Action changed)
     {
-        Text = "SideDeck — Яндекс Музыка";
+        Text = Lang.T("SideDeck — Яндекс Музыка", "SideDeck — Yandex Music");
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = MinimizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
@@ -26,18 +26,23 @@ sealed class YandexDialog : Form
         var info = new Label
         {
             Left = 16, Top = 14, Width = 488, Height = 96,
-            Text = "Токен — ключ доступа к вашему аккаунту Яндекс Музыки. SideDeck хранит его только на этом " +
-                   "компьютере в зашифрованном виде и использует только для поиска текстов песен. Пароль от Яндекса не нужен.\n\n" +
-                   (connected ? "Сейчас аккаунт подключён." : "Как получить: откройте инструкцию по ссылке ниже, " +
-                   "получите токен одним из способов и вставьте его в поле."),
+            Text = Lang.T(
+                "Токен — ключ доступа к вашему аккаунту Яндекс Музыки. SideDeck хранит его только на этом " +
+                "компьютере в зашифрованном виде и использует только для поиска текстов песен. Пароль от Яндекса не нужен.\n\n" +
+                (connected ? "Сейчас аккаунт подключён." : "Как получить: откройте инструкцию по ссылке ниже, " +
+                "получите токен одним из способов и вставьте его в поле."),
+                "A token is an access key to your Yandex Music account. SideDeck keeps it only on this PC, " +
+                "encrypted, and uses it only to look up song lyrics. Your Yandex password is not needed.\n\n" +
+                (connected ? "The account is connected now." : "How to get one: open the guide below, " +
+                "get a token by any of the methods and paste it into the field.")),
         };
-        var link = new LinkLabel { Left = 16, Top = 114, Width = 488, Text = "Как получить токен (инструкция yandex-music-api)", Visible = !connected };
+        var link = new LinkLabel { Left = 16, Top = 114, Width = 488, Text = Lang.T("Как получить токен (инструкция yandex-music-api)", "How to get a token (yandex-music-api guide)"), Visible = !connected };
         link.LinkClicked += (_, _) => Process.Start(new ProcessStartInfo(AuthUrl) { UseShellExecute = true });
-        var box = new TextBox { Left = 16, Top = 146, Width = 488, UseSystemPasswordChar = true, PlaceholderText = "Вставьте токен", Visible = !connected };
+        var box = new TextBox { Left = 16, Top = 146, Width = 488, UseSystemPasswordChar = true, PlaceholderText = Lang.T("Вставьте токен", "Paste the token"), Visible = !connected };
         var error = new Label { Left = 16, Top = 176, Width = 488, ForeColor = Color.Firebrick };
 
-        var ok = new Button { Text = connected ? "Отключить" : "Подключить", Left = 300, Top = 250, Width = 100 };
-        var cancel = new Button { Text = "Отмена", Left = 404, Top = 250, Width = 100, DialogResult = DialogResult.Cancel };
+        var ok = new Button { Text = connected ? Lang.T("Отключить", "Disconnect") : Lang.T("Подключить", "Connect"), Left = 300, Top = 250, Width = 100 };
+        var cancel = new Button { Text = Lang.T("Отмена", "Cancel"), Left = 404, Top = 250, Width = 100, DialogResult = DialogResult.Cancel };
         ok.Click += (_, _) =>
         {
             if (connected)
@@ -47,9 +52,10 @@ sealed class YandexDialog : Form
             }
             else
             {
-                if (!YandexToken.LooksValid(box.Text)) { error.Text = "Это не похоже на токен: нужна строка из букв и цифр без пробелов."; return; }
+                if (!YandexToken.LooksValid(box.Text)) { error.Text = Lang.T("Это не похоже на токен: нужна строка из букв и цифр без пробелов.",
+                    "This does not look like a token: it should be letters and digits without spaces."); return; }
                 try { token.Save(box.Text); }
-                catch (Exception e) { error.Text = "Не получилось сохранить: " + e.Message; return; }
+                catch (Exception e) { error.Text = Lang.T("Не получилось сохранить: ", "Could not save: ") + e.Message; return; }
                 Log.Write("Яндекс: аккаунт подключён"); // сам токен в лог не пишем
             }
             changed();

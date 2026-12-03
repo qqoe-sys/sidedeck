@@ -21,6 +21,7 @@ static class Program
 
         ApplicationConfiguration.Initialize();
         var cfg = ConfigStore.Load();
+        Lang.Set(cfg.Language); // язык трея и окон: выбранный на телефоне или язык Windows
         ConfigStore.Save(cfg); // создаём config.json с кнопками по умолчанию при первом запуске
 
         using var screen = new ScreenStreamer(cfg);
@@ -34,7 +35,8 @@ static class Program
         try { server.StartAsync().GetAwaiter().GetResult(); }
         catch (Exception e)
         {
-            MessageBox.Show($"Не удалось запустить сервер на порту {cfg.Port}:\n{e.Message}", "SideDeck", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(Lang.T($"Не удалось запустить сервер на порту {cfg.Port}:\n{e.Message}",
+                $"Could not start the server on port {cfg.Port}:\n{e.Message}"), "SideDeck", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
         using var discovery = new Discovery(cfg.Port);
@@ -194,10 +196,12 @@ sealed class Tray : IDisposable
     readonly AdbWatcher _adb;
     readonly ToolStripMenuItem _status = new() { Enabled = false };
     readonly ToolStripMenuItem _usb = new() { Enabled = false };
-    readonly ToolStripMenuItem _autostart = new("Автозапуск с Windows (с правами админа)");
-    readonly ToolStripMenuItem _vddDriver = new("Установить драйвер монитора");
-    readonly ToolStripMenuItem _sensorDriver = new("Установить драйвер датчиков");
-    readonly ToolStripMenuItem _yandex = new("Яндекс Музыка: подключить…"); // токен для текстов песен
+    // Подписи пунктов ставит Refresh() — на текущем языке (Lang), и заново при его смене.
+    readonly ToolStripMenuItem _autostart = new();
+    readonly ToolStripMenuItem _vddDriver = new();
+    readonly ToolStripMenuItem _sensorDriver = new();
+    readonly ToolStripMenuItem _yandex = new(); // токен для текстов песен
+    readonly ToolStripMenuItem _code = new(), _folder = new(), _exit = new();
     readonly SynchronizationContext _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
 
     public Tray(Server server, AdbWatcher adb)
@@ -207,7 +211,8 @@ sealed class Tray : IDisposable
         menu.Items.Add(_status);
         menu.Items.Add(_usb);
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Код для телефона (Wi-Fi)…", null, (_, _) => ShowCode());
+        _code.Click += (_, _) => ShowCode();
+        menu.Items.Add(_code);
         menu.Items.Add(_autostart);
         menu.Items.Add(_vddDriver);
         menu.Items.Add(_sensorDriver);
@@ -218,9 +223,11 @@ sealed class Tray : IDisposable
             dlg.ShowDialog();
             Refresh();
         };
-        menu.Items.Add("Открыть папку настроек", null, (_, _) => Process.Start("explorer.exe", ConfigStore.Dir));
+        _folder.Click += (_, _) => Process.Start("explorer.exe", ConfigStore.Dir);
+        menu.Items.Add(_folder);
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Выход", null, (_, _) => Application.Exit());
+        _exit.Click += (_, _) => Application.Exit();
+        menu.Items.Add(_exit);
         _autostart.Click += (_, _) => ToggleAutostart();
         _vddDriver.Click += (_, _) => InstallDriver("vdd-install", _vddDriver);
         _sensorDriver.Click += (_, _) => InstallDriver("pawnio-install", _sensorDriver);
@@ -236,6 +243,7 @@ sealed class Tray : IDisposable
         _icon.DoubleClick += (_, _) => ShowCode();
         server.ClientsChanged += () => _ui.Post(_ => Refresh(), null);
         adb.StatusChanged += () => _ui.Post(_ => Refresh(), null);
+        Lang.Changed += () => _ui.Post(_ => Refresh(), null); // язык выбрали на телефоне
         adb.Notice += text => _ui.Post(_ => _icon.ShowBalloonTip(6000, "SideDeck", text, ToolTipIcon.Info), null);
         Refresh();
         RefreshDrivers(); // пункты драйверов появятся, когда фоновая проверка закончится
@@ -260,8 +268,14 @@ sealed class Tray : IDisposable
     void Refresh()
     {
         var n = _server.ClientCount;
-        _status.Text = n == 0 ? "Телефон не подключён" : $"Подключено телефонов: {n}";
+        _status.Text = n == 0 ? Lang.T("Телефон не подключён", "No phone connected") : Lang.T($"Подключено телефонов: {n}", $"Phones connected: {n}");
         _usb.Text = _adb.Status;
+        _code.Text = Lang.T("Код для телефона (Wi-Fi)…", "Pairing code (Wi-Fi)…");
+        _autostart.Text = Lang.T("Автозапуск с Windows (с правами админа)", "Start with Windows (as admin)");
+        _vddDriver.Text = Lang.T("Установить драйвер монитора", "Install display driver");
+        _sensorDriver.Text = Lang.T("Установить драйвер датчиков", "Install sensor driver");
+        _folder.Text = Lang.T("Открыть папку настроек", "Open settings folder");
+        _exit.Text = Lang.T("Выход", "Exit");
         _icon.Text = $"SideDeck — {_status.Text}";
         _autostart.Checked = Autostart.IsEnabled();
         // Пункты установки драйверов видны, только пока драйвера нет и его файлы лежат рядом с exe.
@@ -269,7 +283,9 @@ sealed class Tray : IDisposable
         // в потоке интерфейса он подвешивал бы трей.
         _vddDriver.Visible = _showVdd;
         _sensorDriver.Visible = _showPawnIo;
-        _yandex.Text = _server.Yandex.IsConnected ? "Яндекс Музыка: подключено ✓ — отключить…" : "Яндекс Музыка: подключить…";
+        _yandex.Text = _server.Yandex.IsConnected
+            ? Lang.T("Яндекс Музыка: подключено ✓ — отключить…", "Yandex Music: connected ✓ — disconnect…")
+            : Lang.T("Яндекс Музыка: подключить…", "Yandex Music: connect…");
     }
 
     // Кэш «показывать ли пункты драйверов». volatile — пишет фоновый поток, читает поток интерфейса.
@@ -312,7 +328,8 @@ sealed class Tray : IDisposable
     }
 
     void ShowCode() =>
-        MessageBox.Show($"Код для подключения по Wi-Fi:\n\n{_server.PairCode}\n\nДействует 5 минут. По USB код не нужен.",
+        MessageBox.Show(Lang.T($"Код для подключения по Wi-Fi:\n\n{_server.PairCode}\n\nДействует 5 минут. По USB код не нужен.",
+                $"Wi-Fi pairing code:\n\n{_server.PairCode}\n\nValid for 5 minutes. No code is needed over USB."),
             "SideDeck", MessageBoxButtons.OK, MessageBoxIcon.Information);
 
     void ToggleAutostart()
@@ -321,7 +338,7 @@ sealed class Tray : IDisposable
         {
             if (Autostart.IsEnabled()) Autostart.Disable(); else Autostart.Enable();
         }
-        catch (Exception e) { MessageBox.Show("Не получилось: " + e.Message, "SideDeck"); }
+        catch (Exception e) { MessageBox.Show(Lang.T("Не получилось: ", "Failed: ") + e.Message, "SideDeck"); }
         Refresh();
     }
 
