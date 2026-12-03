@@ -118,7 +118,8 @@ SideDeck не шлёт телеметрию и аналитику. В интер
 
 ## Сборка
 
-- **ПК.** .NET SDK 10. Тесты без привязки к видеокарте: `dotnet test pc/SideDeck.Tests -c Release --filter 'Category!=Gpu'`.
+- **ПК.** .NET SDK 10. Тесты без видеокарты и звукового устройства (как в CI): `dotnet test pc/SideDeck.Tests -c Release --filter 'Category!=Gpu&Needs!=Audio'`.
+  Остальные (`Category=Gpu`, `Needs=Audio`) требуют настоящего железа; `Needs=QuietScreen` — ещё и неподвижного основного монитора.
 - **Android.** JDK 17+, Android SDK 36 и Build-Tools 36.0.0; путь к SDK — в `ANDROID_HOME` или `sdk.dir`
   в `android/local.properties`. Из каталога `android`: `.\gradlew.bat :app:assembleDebug` (PowerShell) или
   `./gradlew :app:assembleDebug`. Тесты: `:app:testDebugUnitTest`. Gradle не любит не-ASCII символы в пути к проекту.

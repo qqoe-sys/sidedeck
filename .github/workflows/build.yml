@@ -18,8 +18,8 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
-      - name: Windows tests without graphics hardware
-        run: dotnet test pc/SideDeck.Tests -c Release --filter 'Category!=Gpu' --logger "trx;LogFileName=results.trx" --results-directory TestResults
+      - name: Windows tests without graphics or audio hardware
+        run: dotnet test pc/SideDeck.Tests -c Release --filter 'Category!=Gpu&Needs!=Audio' --logger "trx;LogFileName=results.trx" --results-directory TestResults
       # Логи Actions видны только после входа в GitHub, а «Annotations» — всем. Поэтому упавшие тесты
       # выводим отдельными строками ::error — они появятся в Annotations со своим текстом ошибки.
       - name: Show failed tests
