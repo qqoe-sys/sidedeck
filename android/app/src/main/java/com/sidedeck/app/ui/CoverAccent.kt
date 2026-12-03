@@ -132,7 +132,7 @@ private fun veilFor(small: Bitmap): Float {
 /**
  * Фон экрана «Медиа». Нет обложки — обычный фон приложения (fallback).
  * - silk = true (переключатель «Живой фон»): переливающийся «шёлк» в цветах обложки (OpenGL, см. SilkBackground)
- *   + вуаль вдвое слабее обычной (шёлк и так тёмный). При смене трека шёлк НЕ пересоздаётся и НЕ мигает: тот же
+ *   + вуаль втрое слабее обычной (у шёлка свои тени и блики). При смене трека шёлк НЕ пересоздаётся и НЕ мигает: тот же
  *   рисовальщик получает новые цвета и сам плавно перетекает в них за 1 с.
  * - иначе (или если OpenGL на этом телефоне не завёлся) — размытая обложка + тёмная вуаль 45–60% (по яркости обложки).
  *   Android 12+: настоящее размытие blur(48.dp) маленькой копии. Ниже размытия нет — берём копию 24 px и
@@ -170,7 +170,8 @@ fun MediaBackdrop(cover: Cover?, silk: Boolean, playing: Boolean, fallback: @Com
                 SilkBackground(c.silk, playingNow, Modifier.fillMaxSize(), onGlFailed = { glFailed = true })
                 // Вуаль плавно меняется 1 с. Значение читаем только в drawBehind (при рисовании), а не здесь:
                 // иначе каждый кадр анимации перекомпоновывал бы весь фон, а так — лишь перерисовывает слой.
-                val veil = animateFloatAsState(c.veil * 0.5f, tween(1000), label = "silkVeil")
+                // Вуаль у шёлка втрое слабее обычной: у него свои тени, а сильная вуаль гасила блики складок.
+                val veil = animateFloatAsState(c.veil * 0.33f, tween(1000), label = "silkVeil")
                 Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = veil.value) })
             }
             is Cover -> Box(Modifier.fillMaxSize().background(Color(0xFF070A16))) {

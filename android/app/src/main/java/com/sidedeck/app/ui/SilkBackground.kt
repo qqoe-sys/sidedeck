@@ -68,7 +68,9 @@ varying vec2 vUv;
 void main() { vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }
 """
 
-// Шёлк: координаты «мнутся» синусами (складки), два поля f и g смешивают 4 цвета, на гребнях — блики.
+// Шёлк как ткань: считаем «рельеф» складок (height), по нему — наклон поверхности (нормаль) и освещаем её.
+// Свет даёт тени во впадинах (diff) и узкие светлые блики на гребнях (sheen) — именно блики делают ткань шёлком.
+// Раньше были только мягкие цветовые волны без света — на экране это выглядело как размытое пятно.
 // highp, если видеокарта умеет: uTime растёт часами, а mediump (16 бит) через полчаса давал бы рывки.
 private const val FRAGMENT = """
 #ifdef GL_FRAGMENT_PRECISION_HIGH
@@ -80,17 +82,34 @@ uniform vec2 uRes; uniform float uTime;
 uniform vec3 uC0, uC1, uC2, uC3;
 varying vec2 vUv;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+// Высота ткани в точке. Координаты повёрнуты — складки идут по диагонали, как у висящей ткани,
+// и слегка «изгибаются» синусами; три волны разной ширины дают крупные складки и мелкую рябь.
+float height(vec2 p, float t) {
+    vec2 q = vec2(p.x * 0.8 + p.y * 0.6, -p.x * 0.6 + p.y * 0.8) * 1.4;
+    q.x += 0.35 * sin(q.y * 1.6 + t * 1.3) + 0.18 * sin(q.y * 3.1 - t * 0.9);
+    q.y += 0.25 * sin(q.x * 0.9 - t * 1.1);
+    return sin(q.x * 3.2 + t)
+         + 0.45 * sin(q.x * 5.3 + q.y * 1.4 - t * 0.7)
+         + 0.35 * sin(q.y * 1.7 + q.x * 0.6 + t * 0.6);
+}
 void main() {
     vec2 p = vUv * vec2(uRes.x / uRes.y, 1.0);
     float t = uTime * 0.05;
-    vec2 q = p + 0.35 * vec2(sin(p.y * 2.1 + t * 3.0), sin(p.x * 1.7 - t * 2.3));
-    float f = sin(q.x * 2.4 + sin(q.y * 3.1 + t * 2.0) * 1.3 + t * 1.5);
-    float g = sin(q.y * 1.9 - q.x * 0.8 + t * 1.1);
-    vec3 col = mix(uC0, uC1, smoothstep(0.0, 1.0, 0.5 + 0.5 * f));
-    col = mix(col, uC2, smoothstep(0.3, 1.0, 0.5 + 0.5 * g) * 0.6);
-    col += uC3 * pow(max(0.0, f * g), 3.0) * 0.35;
-    vec2 d = vUv - 0.5; col *= 1.0 - dot(d, d) * 0.9;
-    col += (hash(gl_FragCoord.xy) - 0.5) / 255.0;
+    // Наклон поверхности — разница высот в двух соседних точках (3 вызова height на пиксель).
+    float e = 0.004;
+    float h = height(p, t);
+    float hx = (height(p + vec2(e, 0.0), t) - h) / e;
+    float hy = (height(p + vec2(0.0, e), t) - h) / e;
+    vec3 n = normalize(vec3(-hx * 0.22, -hy * 0.22, 1.0));
+    vec3 L = normalize(vec3(-0.5, 0.6, 0.65));                 // свет сверху слева
+    float diff = clamp(dot(n, L), 0.0, 1.0);                    // освещённость склона
+    float sheen = pow(max(dot(reflect(-L, n), vec3(0.0, 0.0, 1.0)), 0.0), 9.0); // блик на гребне
+    vec3 col = mix(uC1, uC0, smoothstep(-1.2, 1.2, h));        // впадины темнее по цвету, гребни светлее
+    col = mix(col, uC2, 0.3 * (0.5 + 0.5 * sin(p.x * 1.3 - p.y * 0.9 + t * 0.7))); // медленный перелив третьим цветом
+    col *= 0.5 + 0.9 * diff * diff;
+    col += mix(uC3, vec3(1.0), 0.45) * sheen * 0.7;            // блик — светлый оттенок 4-го цвета
+    vec2 d = vUv - 0.5; col *= 1.0 - dot(d, d) * 0.6;           // лёгкая виньетка
+    col += (hash(gl_FragCoord.xy) - 0.5) / 255.0;               // шум против полос градиента
     gl_FragColor = vec4(col, 1.0);
 }
 """
