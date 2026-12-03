@@ -58,9 +58,13 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sidedeck.app.AUTO_LEAVE_MS
 import com.sidedeck.app.LinkState
 import com.sidedeck.app.MainViewModel
 import com.sidedeck.app.UiState
+import com.sidedeck.app.shouldLeaveMedia
+import kotlinx.coroutines.delay
+import android.os.SystemClock
 
 /**
  * Режимы-экраны. icon — имя картинки (ic_mode_<icon>.png, если положишь свою), vector — заглушка,
@@ -89,6 +93,8 @@ fun SideDeckApp(vm: MainViewModel, state: UiState) {
         LaunchedEffect(mode) { if (mode == Mode.Game) mode = Mode.Sensors }
         val autoMedia by vm.autoMedia.collectAsStateWithLifecycle()
         var sawSession by rememberSaveable { mutableStateOf(false) }
+        // Свежее значение «плеер есть» для долгого ожидания внутри эффекта (state в нём устарел бы)
+        val hasNow by rememberUpdatedState(state.media.has)
         var wasConnected by rememberSaveable { mutableStateOf(false) }
         var offlineSettings by rememberSaveable { mutableStateOf(false) }
         val connected = state.link == LinkState.Connected
@@ -103,7 +109,14 @@ fun SideDeckApp(vm: MainViewModel, state: UiState) {
                 sawSession = false
             } else {
                 if (mode == Mode.Clock && state.media.has && state.media.playing) mode = Mode.Media
-                else if (mode == Mode.Media && !state.media.has && sawSession) mode = Mode.Clock
+                else if (mode == Mode.Media && !state.media.has && sawSession) {
+                    // Плеера нет: не уходим сразу (трек мог просто грузиться). Ждём 5 с;
+                    // если сеанс вернётся, эффект перезапустится и ожидание отменится.
+                    val since = SystemClock.elapsedRealtime()
+                    delay(AUTO_LEAVE_MS)
+                    // Уходим, только если за это время пользователь не открыл другой режим
+                    if (mode == Mode.Media && shouldLeaveMedia(hasNow, true, since, SystemClock.elapsedRealtime())) mode = Mode.Clock
+                }
                 sawSession = state.media.has
             }
         }

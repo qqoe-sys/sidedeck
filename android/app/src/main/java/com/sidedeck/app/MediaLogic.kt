@@ -50,3 +50,13 @@ fun pickArtForMedia(current: ArtEntry, pending: ArtEntry?, key: String, inline: 
         else -> ArtEntry(key, null, false)
     }
 }
+
+/** Сколько плеера не должно быть подряд, чтобы «Медиа» сам ушёл на часы (смена трека не в счёт). */
+const val AUTO_LEAVE_MS = 5000L
+
+/**
+ * Пора ли уйти с «Медиа» на часы. Только если сеанс плеера был, а теперь его нет
+ * непрерывно с момента noSinceMs уже не меньше AUTO_LEAVE_MS (nowMs — тот же отсчёт времени).
+ */
+fun shouldLeaveMedia(has: Boolean, sawSession: Boolean, noSessionSinceMs: Long, nowMs: Long): Boolean =
+    !has && sawSession && noSessionSinceMs > 0 && nowMs - noSessionSinceMs >= AUTO_LEAVE_MS
