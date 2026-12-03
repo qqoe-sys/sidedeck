@@ -1,6 +1,5 @@
 package com.sidedeck.app.ui
 
-import android.os.SystemClock
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -41,13 +40,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sidedeck.app.Connection
-import com.sidedeck.app.LYRICS_WAIT_MS
 import com.sidedeck.app.LyricLine
 import com.sidedeck.app.MediaInfo
 import com.sidedeck.app.controlsTap
 import com.sidedeck.app.currentLineIndex
-import com.sidedeck.app.lyricsWaitedMs
-import com.sidedeck.app.noLyricsText
 import com.sidedeck.app.positionNow
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -213,41 +209,3 @@ internal fun TopBar(m: MediaInfo, conn: Connection, cover: Cover?, accent: Color
     }
 }
 
-/**
- * Страница 2, когда выбран «Текст», а текста для трека нет: та же верхняя полоса, по центру надпись
- * (noLyricsText) и подсказка; касание надписи переключает страницу на BPM (onToAnalyzer).
- * Анализатор здесь не работает. trackSeenAt — когда телефон увидел этот трек (elapsedRealtime).
- */
-@Composable
-fun NoLyricsPage(
-    m: MediaInfo, lyricsLookup: Boolean?, trackSeenAt: Long, conn: Connection, cover: Cover?, accent: Color,
-    controls: Boolean, onShow: () -> Unit, onToAnalyzer: () -> Unit,
-) {
-    // «Ищу текст…» должно смениться на «нет текста» ровно через 8 с: одна отложенная перекомпоновка, без тиканья.
-    // 8 с считаем от начала трека, а не от открытия экрана: трек, играющий уже давно, сразу «без текста».
-    var now by remember(trackSeenAt) { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    val waited = lyricsWaitedMs(now - trackSeenAt, m.positionNow(conn.pcClockOffsetMs, System.currentTimeMillis()))
-    LaunchedEffect(trackSeenAt, lyricsLookup) {
-        val left = LYRICS_WAIT_MS - waited
-        if (left > 0) { delay(left); now = SystemClock.elapsedRealtime() }
-    }
-    val text = noLyricsText(lyricsLookup, waited)
-    BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout)) {
-        val insets = if (maxWidth > maxHeight) CardInsets.Landscape else CardInsets.Portrait
-        Column(Modifier.fillMaxSize().cardPadding(insets)) {
-            TopBar(m, conn, cover, accent, controls, onShow)
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Column(
-                    Modifier.clip(RoundedCornerShape(16.dp))
-                        .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onToAnalyzer)
-                        .padding(horizontal = 20.dp, vertical = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(text, color = Glass.Text, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Нажмите, чтобы переключить на BPM", color = Glass.TextDim, fontSize = 14.sp,
-                        modifier = Modifier.padding(top = 6.dp))
-                }
-            }
-        }
-    }
-}

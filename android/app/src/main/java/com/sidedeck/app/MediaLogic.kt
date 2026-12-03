@@ -61,19 +61,16 @@ const val AUTO_LEAVE_MS = 5000L
 fun shouldLeaveMedia(has: Boolean, sawSession: Boolean, noSessionSinceMs: Long, nowMs: Long): Boolean =
     !has && sawSession && noSessionSinceMs > 0 && nowMs - noSessionSinceMs >= AUTO_LEAVE_MS
 
-/** Что показать на странице 2 «Медиа»: текст песни, анализатор (BPM) или надпись «текста нет». */
-enum class Page2Content { Lyrics, Analyzer, NoLyrics }
+/** Что показать на странице 2 «Медиа»: текст песни или анализатор (BPM). */
+enum class Page2Content { Lyrics, Analyzer }
 
 /**
  * Содержимое страницы 2 по выбору пользователя (настройка media.page2) и наличию строк текста.
  * "analyzer" — анализатор всегда, даже если текст пришёл. Всё остальное (в т. ч. неизвестное значение) —
- * как "lyrics": есть строки — текст, нет — надпись (анализатор при этом не работает).
+ * как "lyrics": есть строки — текст, нет (ищется, не нашёлся, поиск выключен) — сам показываем анализатор.
  */
-fun page2Content(choice: String, hasLines: Boolean): Page2Content = when {
-    choice == "analyzer" -> Page2Content.Analyzer
-    hasLines -> Page2Content.Lyrics
-    else -> Page2Content.NoLyrics
-}
+fun page2Content(choice: String, hasLines: Boolean): Page2Content =
+    if (choice != "analyzer" && hasLines) Page2Content.Lyrics else Page2Content.Analyzer
 
 /** Сколько интерфейс страницы 2 (⏯, полоса времени, точки, пилюля) виден после касания. */
 const val CONTROLS_SHOW_MS = 4000L
@@ -83,25 +80,3 @@ const val CONTROLS_SHOW_MS = 4000L
  * ДО этого касания. Спрятан — касание только показывает интерфейс, чтобы случайно не перемотать трек.
  */
 fun controlsTap(visible: Boolean): Boolean = visible
-
-/** Сколько с начала трека ещё пишем «Ищу текст…» (ПК ищет текст в интернете). */
-const val LYRICS_WAIT_MS = 8000L
-
-/**
- * Сколько ПК уже мог искать текст этого трека. msSinceSeen — сколько прошло с тех пор, как телефон увидел трек
- * (при открытии «Медиа» посреди песни это ~0), positionMs — где сейчас трек (null — плеер позицию не даёт).
- * Берём большее: если песня играет уже минуту, ПК давно закончил поиск (при неудаче он ничего не шлёт),
- * и «Ищу текст…» на 8 с было бы враньём — сразу пишем «Текста для этой песни нет».
- */
-fun lyricsWaitedMs(msSinceSeen: Long, positionMs: Long?): Long = maxOf(msSinceSeen, positionMs ?: 0L)
-
-/**
- * Надпись на странице 2, когда выбран «Текст», а строк нет.
- * lyricsLookup — настройка поиска на ПК (null — ПК старый и про текст не знает).
- * msSinceTrackStart — сколько уже ждём текст для этого трека (см. lyricsWaitedMs).
- */
-fun noLyricsText(lyricsLookup: Boolean?, msSinceTrackStart: Long): String = when (lyricsLookup) {
-    null -> "Обновите SideDeck на компьютере"
-    false -> "Поиск текста выключен на компьютере"
-    true -> if (msSinceTrackStart < LYRICS_WAIT_MS) "Ищу текст…" else "Текста для этой песни нет"
-}

@@ -1,6 +1,5 @@
 package com.sidedeck.app.ui
 
-import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -77,8 +76,8 @@ import kotlinx.coroutines.flow.first
 
 /**
  * Медиа: листалка из двух страниц — «Плеер» (PlayerPage) и страница 2. Что на ней — выбирает пользователь
- * (page2 = настройка media.page2): "lyrics" — текст песни (LyricsPage; текста нет — надпись NoLyricsPage),
- * "analyzer" — анализатор звука с BPM (AnalyzerPage). Под карточкой точки страниц.
+ * (page2 = настройка media.page2): "lyrics" — текст песни (LyricsPage), а если текста для трека нет —
+ * сам анализатор; "analyzer" — всегда анализатор звука с BPM (AnalyzerPage). Под карточкой точки страниц.
  * Интерфейс страницы 2 (⏯, полоса времени, точки, пилюля «Текст | BPM») спрятан и появляется по касанию
  * на CONTROLS_SHOW_MS; каждое касание продлевает. На «Плеере» точки видны всегда.
  * cover — уже раскодированная обложка (её же рисует фон, см. App.kt и CoverAccent.kt).
@@ -108,10 +107,6 @@ fun MediaMode(
     val onPage2Now = pager.currentPage == 1
     LaunchedEffect(onPage2Now) { if (!onPage2Now) controls = false }
 
-    // Когда телефон впервые увидел этот трек — для «Ищу текст…» (первые 8 с). Протокол не меняется.
-    val trackKey = state.media.artKey.ifBlank { "${state.media.title}\n${state.media.artist}" }
-    val trackSeenAt = remember(trackKey) { SystemClock.elapsedRealtime() }
-
     Box(Modifier.fillMaxSize()) {
         HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
             if (page == 0) PlayerPage(state, conn, cover, bassGlow, bassPulse, vinyl)
@@ -136,9 +131,6 @@ fun MediaMode(
                             }
                         }
                         Page2Content.Analyzer -> AnalyzerPage(state, conn, accent, active)
-                        Page2Content.NoLyrics -> NoLyricsPage(
-                            state.media, state.lyricsLookup, trackSeenAt, conn, cover, accent, controls, showControls,
-                        ) { onPage2("analyzer") }
                     }
                 }
             }
