@@ -10,7 +10,7 @@ public sealed record SensorSnapshot(
     float? VramTemp = null, float? RamTemp = null);
 
 /// <summary>Чтение датчиков через LibreHardwareMonitor. Обновляется раз в секунду.</summary>
-public sealed class Sensors : IDisposable
+public sealed partial class Sensors : IDisposable
 {
     readonly Computer _pc = new() { IsCpuEnabled = true, IsGpuEnabled = true, IsMemoryEnabled = true };
     bool _opened;
@@ -60,10 +60,21 @@ public sealed class Sensors : IDisposable
     static float? VramTemperature(IHardware? gpu) => gpu is null ? null :
         PickVramTemperature(All(gpu).Where(s => s.SensorType == SensorType.Temperature).Select(s => (s.Name, s.Value)));
 
-    // Датчики планок DDR5 (термодатчик в SPD-хабе) библиотека отдаёт как отдельные устройства типа Memory
+    // Датчики планок DDR4/DDR5 (термодатчик в SPD-хабе) библиотека отдаёт как отдельные устройства типа Memory
     // (читаются через SMBus — нужны права админа и драйвер PawnIO). Берём самую горячую планку.
     static float? MaxDimmTemperature(IEnumerable<ISensor> memory) =>
-        HottestPlausible(memory.Where(s => s.SensorType == SensorType.Temperature).Select(s => s.Value));
+        DimmTemperature(memory.Where(s => s.SensorType == SensorType.Temperature).Select(s => (s.Name, s.Value)));
+
+    /// <summary>
+    /// Температура ОЗУ: самая горячая из текущих температур планок «DIMM #N». У той же планки библиотека
+    /// заводит ещё датчики-ПОРОГИ того же типа Temperature («Thermal Sensor High Limit», «… Critical High Limit»
+    /// и т. п., обычно 85 °C и выше) — их брать нельзя, иначе вместо температуры покажем порог.
+    /// </summary>
+    public static float? DimmTemperature(IEnumerable<(string Name, float? Value)> temperatures) =>
+        HottestPlausible(temperatures.Where(s => DimmCurrent().IsMatch(s.Name)).Select(s => s.Value));
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^DIMM #\d+$")]
+    private static partial System.Text.RegularExpressions.Regex DimmCurrent();
 
     /// <summary>
     /// Температура видеопамяти: «GPU Memory Junction» (NVIDIA) или «GPU Memory» (AMD, проверено на RX 9070 XT).

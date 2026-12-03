@@ -22,6 +22,20 @@ public class SensorTempTests
     }
 
     [Fact]
+    public void DimmIgnoresThresholdSensors()
+    {
+        // Так LibreHardwareMonitor описывает планку DDR5: текущая температура + пороги того же типа.
+        var ddr5 = new (string, float?)[]
+        {
+            ("DIMM #1", 42.25f), ("Temperature Sensor Resolution", 0.25f), ("Thermal Sensor Low Limit", 0),
+            ("Thermal Sensor High Limit", 85), ("Thermal Sensor Critical Low Limit", 0), ("Thermal Sensor Critical High Limit", 95),
+            ("DIMM #2", 43.5f), ("Thermal Sensor High Limit", 85),
+        };
+        Assert.Equal(43.5f, Sensors.DimmTemperature(ddr5));
+        Assert.Null(Sensors.DimmTemperature(new (string, float?)[] { ("Thermal Sensor High Limit", 85) }));
+    }
+
+    [Fact]
     public void HottestPlausibleSkipsGarbage()
     {
         Assert.Equal(44.5f, Sensors.HottestPlausible(new float?[] { 41.25f, 44.5f, null, 0, float.NaN, 255 }));

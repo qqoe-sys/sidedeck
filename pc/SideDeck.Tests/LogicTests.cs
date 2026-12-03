@@ -396,7 +396,7 @@ public class ApkUpdaterTests
         Assert.True(await ApkUpdater.EnsureOnceAsync("S", new HashSet<string>(), 9, PmAbsent, NoDump, Install, notices.Add, version: "0.6.0"));
         var n = Assert.Single(notices);
         Assert.Contains("SideDeck-0.6.0.apk", n);
-        Assert.Contains("журнале", n);
+        Assert.Contains(Lang.T("журнале", "log"), n); // текст на языке ПК (на раннере GitHub Windows английская)
     }
 
     [Fact]

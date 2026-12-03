@@ -95,6 +95,7 @@
     <string name="sd_fps_info_title" formatted="false">Как читать 1% low</string>
     <string name="sd_fps_info_body" formatted="false">1% low — средний FPS худшего 1% кадров за 30 с. P99 — FPS на границе этого 1%.\n\n</string>
     <string name="sd_fps_info_now">Сейчас: P99 %1$s · P99.9 %2$s</string>
+    <string name="sd_fps_needs_admin">Счётчик FPS работает, когда SideDeck на компьютере запущен от имени администратора (или запущен MSI Afterburner / RivaTuner).</string>
     <string name="sd_understood">Понятно</string>
     <string name="sd_rivatuner_unavailable" formatted="false">\u0020· RivaTuner, без 1% low</string>
     <string name="sd_game">Игра</string>

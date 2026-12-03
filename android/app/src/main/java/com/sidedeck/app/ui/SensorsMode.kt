@@ -48,6 +48,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import com.sidedeck.app.Sensors
 import kotlinx.coroutines.delay
+import androidx.compose.ui.text.style.TextAlign
 
 /** Цвет по температуре: зелёный → жёлтый → оранжевый → красный. */
 fun tempColor(t: Float?) = when {
@@ -156,6 +157,20 @@ fun SensorsMode(state: UiState, conn: Connection, controlsVisible: Boolean) {
                 cpu(Modifier.weight(1f).fillMaxWidth()); gpu(Modifier.weight(1f).fillMaxWidth())
             }
             RamBar(s.ramUsed, s.ramTotal, s.ramTemp)
+            // ПК сообщает source = "none", когда считать FPS нечем: SideDeck запущен без прав админа
+            // и нет MSI Afterburner/RivaTuner. Ждём 3 с, чтобы не мигать подсказкой до первого ответа ПК.
+            var noCounter by remember { mutableStateOf(false) }
+            val counterMissing = g.source == "none"
+            LaunchedEffect(counterMissing) {
+                noCounter = false
+                if (counterMissing) { delay(3000); noCounter = true }
+            }
+            AnimatedVisibility(noCounter, enter = fadeIn(tween(300)), exit = fadeOut(tween(200))) {
+                Text(
+                    stringResource(R.string.sd_fps_needs_admin), color = Glass.TextFaint, fontSize = 12.sp,
+                    lineHeight = 15.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
     }
 }

@@ -95,6 +95,7 @@
     <string name="sd_fps_info_title" formatted="false">Understanding 1% low</string>
     <string name="sd_fps_info_body" formatted="false">1% low is the average FPS of the slowest 1% of frames over 30 seconds. P99 is the FPS at the cutoff for that 1%.\n\n</string>
     <string name="sd_fps_info_now">Now: P99 %1$s · P99.9 %2$s</string>
+    <string name="sd_fps_needs_admin">The FPS counter works when SideDeck on the PC runs as administrator (or when MSI Afterburner / RivaTuner is running).</string>
     <string name="sd_understood">Got it</string>
     <string name="sd_rivatuner_unavailable" formatted="false">\u0020· RivaTuner, 1% low unavailable</string>
     <string name="sd_game">Game</string>

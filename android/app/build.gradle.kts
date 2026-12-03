@@ -24,8 +24,8 @@ android {
         applicationId = "com.sidedeck.app"
         minSdk = 24          // Android 7 — чтобы завёлся и старый телефон
         targetSdk = 36
-        versionCode = 33
-        versionName = "0.14.0"
+        versionCode = 34
+        versionName = "0.14.1"
     }
 
     // Подпись создаём только если файл настроек есть: так debug-сборка и синхронизация Gradle
