@@ -1,5 +1,7 @@
 package com.sidedeck.app.ui
 
+import com.sidedeck.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -96,7 +98,7 @@ fun ScreenSettingsPanel(modifier: Modifier = Modifier, content: @Composable Colu
             .padding(vertical = 10.dp),
     ) {
         Text(
-            "Настройки экрана", color = Glass.TextDim, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+            stringResource(R.string.sd_screen_settings), color = Glass.TextDim, fontSize = 13.sp, fontWeight = FontWeight.Medium,
             modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
         )
         content()

@@ -24,8 +24,8 @@ android {
         applicationId = "com.sidedeck.app"
         minSdk = 24          // Android 7 — чтобы завёлся и старый телефон
         targetSdk = 36
-        versionCode = 27
-        versionName = "0.9.6"
+        versionCode = 34
+        versionName = "0.14.1"
     }
 
     // Подпись создаём только если файл настроек есть: так debug-сборка и синхронизация Gradle
@@ -77,6 +77,8 @@ dependencies {
     // Акцентный цвет из обложки (Apache 2.0)
     implementation("androidx.palette:palette-ktx:1.0.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
+    // JVM-тесты чистой логики (без эмулятора)
+    testImplementation("junit:junit:4.13.2")
 }
 
 // Проверка перед релизом: как только в графе задач :app есть релизная сборка/подпись (assemble/bundle/

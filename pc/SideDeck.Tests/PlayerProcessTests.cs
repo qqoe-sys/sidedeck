@@ -95,7 +95,7 @@ public class PlayerProcessTests
         int ownPackets = 0;
         using (var own = new ProcessLoopbackSource(Environment.ProcessId))
         {
-            own.Samples += (_, _) => Interlocked.Increment(ref ownPackets);
+            own.Samples += (_, _, _) => Interlocked.Increment(ref ownPackets);
             own.Start();
             Thread.Sleep(500);
         }
@@ -107,7 +107,7 @@ public class PlayerProcessTests
         int packets = 0;
         Exception? stopped = null;
         using var src = new ProcessLoopbackSource(pid);
-        src.Samples += (m, sr) => { Interlocked.Increment(ref packets); Assert.Equal(48000, sr); };
+        src.Samples += (_, _, sr) => { Interlocked.Increment(ref packets); Assert.Equal(48000, sr); };
         src.Stopped += e => stopped = e;
         src.Start();
         Thread.Sleep(1500);

@@ -2,7 +2,9 @@ package com.sidedeck.app
 
 import android.app.Application
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ActivityInfo
+import androidx.activity.viewModels
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -19,12 +21,14 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.sidedeck.app.ui.ProvideSideDeckLanguage
 import com.sidedeck.app.ui.SideDeckApp
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -46,6 +50,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val bgMode = MutableStateFlow(prefs.getString("bgMode", "windows") ?: "windows")
     fun setBgMode(m: String) { bgMode.value = m; prefs.edit().putString("bgMode", m).apply() }
 
+    /** Режим, который попросили открыть при запуске (--es mode …); экран забирает его и сбрасывает в null. */
+    val openMode = MutableStateFlow<String?>(null)
+
+    /** Язык интерфейса: выбранный в настройках, а до выбора — по языку телефона. */
+    val language = MutableStateFlow(savedUiLanguage(prefs))
+    fun setLanguage(tag: String) {
+        if (tag != "en" && tag != "ru") return
+        language.value = tag
+        prefs.edit().putString("ui.language", tag).commit() // commit: sendLanguage ниже читает уже новое значение
+        conn.sendLanguage() // трей и сообщения ПК — на том же языке
+    }
+
+    val backgroundBlur = MutableStateFlow(prefs.getBoolean("backgroundBlur", true))
+    fun setBackgroundBlur(enabled: Boolean) {
+        backgroundBlur.value = enabled
+        prefs.edit().putBoolean("backgroundBlur", enabled).apply()
+    }
+
     /** Скорость курсора тачпада — запоминаем между запусками. */
     val touchSpeed = MutableStateFlow(prefs.getFloat("touchSpeed", 1.6f))
     fun setTouchSpeed(v: Float) { touchSpeed.value = v; prefs.edit().putFloat("touchSpeed", v).apply() }
@@ -61,6 +83,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Медиа: «Свечение под басы» — обложка светится в такт басам. */
     val autoMedia = flag("media.autoSwitch")
     fun setAutoMedia(v: Boolean) = save(autoMedia, "media.autoSwitch", v)
+    /** Медиа: «Живой фон» — переливающийся «шёлк» в цветах обложки вместо размытой картинки. */
+    val mediaSilk = flag("media.silk")
+    fun setMediaSilk(v: Boolean) = save(mediaSilk, "media.silk", v)
+    /** Медиа: «Винил» — пластинка за обложкой, вращается, пока играет музыка. */
+    val mediaVinyl = flag("media.vinyl")
+    fun setMediaVinyl(v: Boolean) = save(mediaVinyl, "media.vinyl", v)
+    /** Медиа: что на странице 2 — "lyrics" (текст песни, по умолчанию) или "analyzer" (BPM и анализатор звука). */
+    private val _mediaPage2 = MutableStateFlow(prefs.getString("media.page2", "lyrics") ?: "lyrics")
+    val mediaPage2: StateFlow<String> = _mediaPage2
+    fun setMediaPage2(v: String) { _mediaPage2.value = v; prefs.edit().putString("media.page2", v).apply() }
     val mediaBassGlow = flag("media.bassGlow")
     fun setMediaBassGlow(v: Boolean) = save(mediaBassGlow, "media.bassGlow", v)
     /** Медиа: «Пульсация рамки» — рамка обложки чуть «дышит» под басы. */
@@ -132,7 +164,17 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // Показываться поверх экрана блокировки и включать экран, когда ПК открыл нас по adb.
         if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true) }
+        // Рисовать и в области выреза камеры: без этого Android оставляет чёрную полосу
+        // по короткому краю (в горизонтальном положении — сбоку), где стоит фронталка.
+        if (Build.VERSION.SDK_INT >= 28) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30)
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
         hideSystemBars()
+        applyLaunchExtras(intent)
 
         setContent {
             val vm: MainViewModel = viewModel()
@@ -151,8 +193,29 @@ class MainActivity : ComponentActivity() {
                     else -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
                 }
             }
-            SideDeckApp(vm, state)
+            val language by vm.language.collectAsStateWithLifecycle()
+            ProvideSideDeckLanguage(language) { SideDeckApp(vm, state) }
         }
+    }
+
+    private val model: MainViewModel by viewModels()
+
+    // Приложение уже открыто (singleTask) — новый запуск приходит сюда, а не в onCreate.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        applyLaunchExtras(intent)
+    }
+
+    /**
+     * Запуск с параметрами — для ярлыков и проверки по adb (на MIUI adb не может нажимать на экран):
+     *   adb shell am start -n com.sidedeck.app/.MainActivity --es mode sensors --es lang en
+     * mode — имя режима (clock, media, sensors, tiles, touchpad, screen, settings) или home; lang — ru / en.
+     * Ничего опасного: только переход между экранами и язык, как если бы человек нажал сам.
+     */
+    private fun applyLaunchExtras(intent: Intent?) {
+        intent ?: return
+        intent.getStringExtra("lang")?.let(model::setLanguage)
+        intent.getStringExtra("mode")?.let { model.openMode.value = it.lowercase() }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

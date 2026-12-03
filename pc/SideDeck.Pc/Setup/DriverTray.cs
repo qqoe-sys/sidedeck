@@ -48,8 +48,8 @@ static class DriverTray
     /// <summary>Короткий текст результата для всплывающего сообщения.</summary>
     public static string ResultText(int code) => code switch
     {
-        0 => "Готово.",
-        VddInstaller.RebootRequired => "Готово, нужна перезагрузка ПК.",
-        _ => $"Не получилось (код {code}). Подробности в {Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "SideDeck", "setup.log")}",
+        0 => Lang.T("Готово.", "Done."),
+        VddInstaller.RebootRequired => Lang.T("Готово, нужна перезагрузка ПК.", "Done, please restart the PC."),
+        _ => Lang.T($"Не получилось (код {code}). Подробности в ", $"Failed (code {code}). Details in ") + $"{Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "SideDeck", "setup.log")}",
     };
 }

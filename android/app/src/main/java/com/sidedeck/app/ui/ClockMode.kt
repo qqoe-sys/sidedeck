@@ -63,6 +63,7 @@ private const val CLOCK_IDLE_MS = 30_000L
 @Composable
 fun ClockMode(
     seconds: Boolean, h24: Boolean, sway: Boolean, dust: Boolean, docked: Boolean,
+    dockHidden: Boolean, // пристыкованные цифры прячутся (страница «Анализатор» в «Медиа»)
     ambientEnabled: Boolean,
     touchActivity: StateFlow<Long>,
     mediaContent: @Composable () -> Unit,
@@ -131,6 +132,9 @@ fun ClockMode(
         label = "clockDock",
     )
 
+    // Множитель прозрачности цифр; читается только в слое размещения — без перекомпоновки на кадр.
+    val dockVisible = animateFloatAsState(if (dockHidden) 0f else 1f, tween(300), label = "clockDockHidden")
+
     BoxWithConstraints(Modifier.fillMaxSize()) {
         if (dust) Dust(active && !isAmbient, Modifier.fillMaxSize().graphicsLayer { alpha = 1f - ambient.value })
         if (ambientEnabled) Canvas(Modifier.fillMaxSize()) {
@@ -194,7 +198,7 @@ fun ClockMode(
                     transformOrigin = TransformOrigin(0f, 0f)
                     scaleX = scale
                     scaleY = scale
-                    alpha = 1f - ambient.value * 0.42f
+                    alpha = (1f - ambient.value * 0.42f) * dockVisible.value
                 }
                 val calendarAlpha = (1f - progress * 2.5f).coerceAtLeast(0f) * (1f - ambient.value)
                 if (calendarAlpha > 0f) {

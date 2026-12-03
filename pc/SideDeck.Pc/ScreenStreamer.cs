@@ -87,8 +87,9 @@ public sealed class ScreenStreamer(AppConfig cfg) : IDisposable
         }
     }
 
-    const string NoMonitorMsg = "На компьютере нет виртуального монитора. Установите Virtual Display Driver — подробнее в инструкции к SideDeck.";
-    const string NoPrimaryMsg = "Не найден основной монитор компьютера.";
+    static string NoMonitorMsg => Lang.T("На компьютере нет виртуального монитора. Установите Virtual Display Driver — подробнее в инструкции к SideDeck.",
+        "There is no virtual monitor on the PC. Install Virtual Display Driver — see the SideDeck instructions.");
+    static string NoPrimaryMsg => Lang.T("Не найден основной монитор компьютера.", "The PC's primary monitor was not found.");
 
     /// <summary>
     /// Режим и размер экрана телефона из приветствия {token, mode, vw, vh}. Нет mode или он незнакомый — Extend
@@ -385,7 +386,8 @@ public sealed class ScreenStreamer(AppConfig cfg) : IDisposable
             {
                 // Видеокарта/захват не завелись — сообщаем телефону понятным текстом, подробности — в лог.
                 Log.Write("Второй экран: не удалось запустить захват: " + e.Message);
-                await Reply(net, false, "Не удалось запустить захват экрана. Подробности — в журнале SideDeck (sidedeck.log).", ct);
+                await Reply(net, false, Lang.T("Не удалось запустить захват экрана. Подробности — в журнале SideDeck (sidedeck.log).",
+                    "Could not start screen capture. Details are in the SideDeck log (sidedeck.log)."), ct);
                 return;
             }
 

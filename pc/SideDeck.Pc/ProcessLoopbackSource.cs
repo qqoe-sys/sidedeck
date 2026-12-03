@@ -33,7 +33,7 @@ sealed class ProcessLoopbackSource : ILoopbackSource
     Thread? _thread;
     volatile bool _disposed;
 
-    public event Action<float[], int>? Samples;
+    public event Action<float[], float[], int>? Samples;
     public event Action<Exception?>? Stopped;
 
     public ProcessLoopbackSource(int pid) => _pid = pid;
@@ -74,9 +74,10 @@ sealed class ProcessLoopbackSource : ILoopbackSource
                     {
                         if (buf.Length < bytes) buf = new byte[bytes];
                         Marshal.Copy(ptr, buf, 0, bytes);
-                        var mono = WasapiLoopbackSource.ToMono(buf, bytes, _format);
-                        // Сплошные нули (плеер на паузе, но поток открыт) — тоже тишина.
-                        if (mono is not null && Array.Exists(mono, v => v != 0)) Samples?.Invoke(mono, _format.SampleRate);
+                        var st = WasapiLoopbackSource.ToStereo(buf, bytes, _format);
+                        // Сплошные нули в обоих каналах (плеер на паузе, но поток открыт) — тоже тишина.
+                        if (st is { } x && (Array.Exists(x.L, v => v != 0) || (!ReferenceEquals(x.L, x.R) && Array.Exists(x.R, v => v != 0))))
+                            Samples?.Invoke(x.L, x.R, _format.SampleRate);
                     }
                     _capture.ReleaseBuffer(frames);
                     packet = _capture.GetNextPacketSize();

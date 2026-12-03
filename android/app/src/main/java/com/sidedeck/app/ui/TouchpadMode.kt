@@ -1,5 +1,7 @@
 package com.sidedeck.app.ui
 
+import com.sidedeck.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -98,7 +100,7 @@ fun TouchpadMode(vm: MainViewModel) {
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    "Касание — щелчок  ·  Удержание — правая кнопка мыши",
+                    stringResource(R.string.sd_touchpad_hint),
                     color = Glass.TextDim, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(16.dp),
                 )
             }
@@ -144,7 +146,7 @@ fun TouchpadMode(vm: MainViewModel) {
             modifier = Modifier.align(Alignment.TopEnd).padding(top = 66.dp, end = 14.dp),
         ) {
             Column(Modifier.width(300.dp).glass(RoundedCornerShape(24.dp), Color(0xFF1B1F33).copy(0.85f)).padding(18.dp)) {
-                Text("Скорость курсора", color = Glass.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.sd_cursor_speed), color = Glass.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Slider(
                         speed, { vm.setTouchSpeed(it) }, valueRange = 0.5f..4f, modifier = Modifier.weight(1f),

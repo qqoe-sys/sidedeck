@@ -67,7 +67,8 @@ public static class ApkUpdater
 
     /// <summary>Текст уведомления, когда «adb install» отказал не из-за подписи (нет места, запрет установки по USB и т. п.).</summary>
     public static string InstallFailedNotice(string version) =>
-        $"Не удалось поставить приложение на телефон — поставьте SideDeck-{version}.apk вручную (подробности в журнале)";
+        Lang.T($"Не удалось поставить приложение на телефон — поставьте SideDeck-{version}.apk вручную (подробности в журнале)",
+            $"Could not install the app on the phone — install SideDeck-{version}.apk manually (details in the log)");
 
     /// <summary>Сколько кругов (по 3 с) ждать готовности телефона, прежде чем отложить установку до переподключения.</summary>
     public const int MaxPendingAttempts = 10;
@@ -132,12 +133,13 @@ public static class ApkUpdater
         if (output.Contains("Success", StringComparison.Ordinal))
         {
             Log.Write($"APK: телефон {serial}: установка прошла ({action})");
-            notice("На телефон поставлена новая версия SideDeck");
+            notice(Lang.T("На телефон поставлена новая версия SideDeck", "A new version of SideDeck was installed on the phone"));
         }
         else if (IsIncompatibleSignature(output))
         {
             Log.Write($"APK: телефон {serial}: другая подпись, обновление невозможно");
-            notice("На телефоне стоит SideDeck с другой подписью — удалите его на телефоне и подключите снова");
+            notice(Lang.T("На телефоне стоит SideDeck с другой подписью — удалите его на телефоне и подключите снова",
+                "The phone has SideDeck with a different signature — uninstall it on the phone and reconnect"));
         }
         else
         {

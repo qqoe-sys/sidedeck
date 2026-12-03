@@ -1,0 +1,38 @@
+package com.sidedeck.app
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MediaLogicTest {
+    @Test fun autoLeave_waitsForSteadyAbsence() {
+        // плеера нет меньше 5 с — остаёмся на «Медиа»
+        assertFalse(shouldLeaveMedia(false, true, 1000, 5999))
+        // ровно 5 с — уходим
+        assertTrue(shouldLeaveMedia(false, true, 1000, 6000))
+        // сеанс вернулся — не уходим
+        assertFalse(shouldLeaveMedia(true, true, 1000, 9000))
+        // сеанса никогда не было — не уходим
+        assertFalse(shouldLeaveMedia(false, false, 1000, 9000))
+    }
+    @Test fun page2Content_followsChoice() {
+        // выбран BPM — анализатор, даже если текст есть
+        assertEquals(Page2Content.Analyzer, page2Content("analyzer", true))
+        assertEquals(Page2Content.Analyzer, page2Content("analyzer", false))
+        // выбран текст: есть строки — текст, нет — сам переключается на анализатор (BPM)
+        assertEquals(Page2Content.Lyrics, page2Content("lyrics", true))
+        assertEquals(Page2Content.Analyzer, page2Content("lyrics", false))
+        // неизвестное значение — как «lyrics»
+        assertEquals(Page2Content.Lyrics, page2Content("???", true))
+        assertEquals(Page2Content.Analyzer, page2Content("", false))
+    }
+
+    @Test fun controlsTap_firstTapOnlyShows() {
+        // интерфейс спрятан — касание только показывает его, перемотки нет
+        assertFalse(controlsTap(false))
+        // интерфейс показан — касание делает своё дело
+        assertTrue(controlsTap(true))
+        assertEquals(4000L, CONTROLS_SHOW_MS)
+    }
+}

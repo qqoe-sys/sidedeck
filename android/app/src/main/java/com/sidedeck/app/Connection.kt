@@ -2,6 +2,7 @@ package com.sidedeck.app
 
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -87,6 +88,7 @@ data class Sensors(
     val gpuLoad: Float? = null, val gpuClock: Float? = null, val gpuPower: Float? = null,
     val vramUsed: Float? = null, val vramTotal: Float? = null,
     val ramUsed: Float? = null, val ramTotal: Float? = null,
+    val vramTemp: Float? = null, val ramTemp: Float? = null,
 ) {
     companion object {
         private fun JSONObject.f(k: String): Float? = if (isNull(k) || !has(k)) null else optDouble(k).toFloat()
@@ -95,6 +97,7 @@ data class Sensors(
             o.s("cpuName"), o.f("cpuTemp"), o.f("cpuLoad"), o.f("cpuClock"), o.f("cpuPower"),
             o.s("gpuName"), o.f("gpuTemp"), o.f("gpuHotspot"), o.f("gpuLoad"), o.f("gpuClock"), o.f("gpuPower"),
             o.f("vramUsed"), o.f("vramTotal"), o.f("ramUsed"), o.f("ramTotal"),
+            o.f("vramTemp"), o.f("ramTemp"),
         )
     }
 }
@@ -111,9 +114,17 @@ data class MediaInfo(
     // тот же ключ — та же песня, только картинка получше (просто перекрёстное затухание).
     val artKey: String = "",
     val canSeek: Boolean = false,
+    val album: String = "",          // название альбома; пусто — ПК не прислал
 )
 
 enum class LinkState { Searching, Connecting, NeedCode, Connected }
+
+/** Язык интерфейса из настроек; не выбран — русский для телефонов на русском (и соседних языках), иначе английский. */
+fun savedUiLanguage(prefs: android.content.SharedPreferences): String =
+    prefs.getString("ui.language", null) ?: defaultUiLanguage(java.util.Locale.getDefault().language)
+
+fun defaultUiLanguage(systemLanguage: String): String =
+    if (systemLanguage in setOf("ru", "be", "uk", "kk")) "ru" else "en"
 
 data class UiState(
     val link: LinkState = LinkState.Searching,
@@ -121,13 +132,22 @@ data class UiState(
     val pcName: String = "",
     val tiles: List<Tile> = emptyList(),
     val sensors: Sensors = Sensors(),
+    /** Нагрузка GPU за последние GPU_TREND_SIZE секунд — мини-график на плитке «Датчики» главного экрана. */
+    val gpuTrend: List<Float?> = emptyList(),
     val media: MediaInfo = MediaInfo(),
     val error: String? = null,
+    /** Код ошибки от ПК (bad_code, locked) — текст по нему берётся на языке телефона. */
+    val errorCode: String? = null,
     val apps: List<PcApp>? = null, // null — ещё не загружены
     val game: GameInfo = GameInfo(),
     val wallpaper: ByteArray? = null, // текущие обои рабочего стола ПК (JPEG)
     val coverLookup: Boolean? = null, // «искать обложки в интернете» на ПК; null — ПК не сообщил (старая версия)
     val autoOpen: Boolean? = null,    // «открывать SideDeck на телефоне при запуске на ПК»; null — ПК не сообщил
+    val lyrics: Lyrics? = null,       // текст песни от ПК (для какого трека — в lyrics.artKey)
+    val trackInfo: TrackInfo? = null, // сведения о треке для кнопки (i)
+    val lyricsLookup: Boolean? = null, // «текст песен и сведения о треке» на ПК; null — ПК старый
+    val analyzer: Boolean? = null,     // умеет ли ПК слать данные анализатора (welcome.analyzer); null — ПК старый
+    val yandex: Boolean? = null,       // подключён ли на ПК аккаунт Яндекс Музыки (для честной подписи в настройках)
 )
 
 /**
@@ -183,6 +203,18 @@ class Connection(private val ctx: Context, private val scope: CoroutineScope) {
     /** Спектр для эквалайзера (40 полос 0..255), ~30 раз/с. Отдельно от state, чтобы не перерисовывать весь экран. */
     private val _spectrum = MutableStateFlow<ByteArray?>(null)
     val spectrum: StateFlow<ByteArray?> = _spectrum.asStateFlow()
+
+    /** Стерео-анализатор (полосы L/R, пики, перегруз), ~30 раз/с — только пока ПК шлёт его. */
+    private val _analyzer = MutableStateFlow<StereoFrame?>(null)
+    val analyzer: StateFlow<StereoFrame?> = _analyzer.asStateFlow()
+
+    /** Громкость в LUFS, раз в 250 мс. */
+    private val _loud = MutableStateFlow<LoudSample?>(null)
+    val loud: StateFlow<LoudSample?> = _loud.asStateFlow()
+
+    /** Темп трека, раз в 1 с. */
+    private val _tempo = MutableStateFlow<TempoMsg?>(null)
+    val tempo: StateFlow<TempoMsg?> = _tempo.asStateFlow()
 
     /** Разница часов: время ПК минус время телефона (мс), из welcome.now. Нужна для бегущей позиции трека. */
     @Volatile var pcClockOffsetMs = 0L
@@ -291,6 +323,7 @@ class Connection(private val ctx: Context, private val scope: CoroutineScope) {
         frames.clear()
         _frameTick.update { it + 1 }
         _spectrum.value = null
+        clearAnalyzer()
         _state.value = UiState()
     }
 
@@ -317,13 +350,37 @@ class Connection(private val ctx: Context, private val scope: CoroutineScope) {
                 if (m.has("now") && !m.isNull("now")) pcClockOffsetMs = m.optLong("now") - System.currentTimeMillis()
                 val cover = if (m.has("coverLookup") && !m.isNull("coverLookup")) m.optBoolean("coverLookup") else null
                 val auto = if (m.has("autoOpen") && !m.isNull("autoOpen")) m.optBoolean("autoOpen") else null
-                _state.update { it.copy(link = LinkState.Connected, pcName = m.optString("name"), error = null, coverLookup = cover, autoOpen = auto) }
+                _state.update {
+                    it.copy(link = LinkState.Connected, pcName = m.optString("name"), error = null, coverLookup = cover, autoOpen = auto,
+                        lyricsLookup = optBool(m, "lyricsLookup"), yandex = optBool(m, "yandex"),
+                        analyzer = optBool(m, "analyzer"), errorCode = null)
+                }
+                sendLanguage() // ПК показывает трей и сообщения на том же языке, что и телефон
+            }
+            // ПК поменял переключатели сам (подключили/отключили Яндекс в трее).
+            "settings_state" -> _state.update {
+                it.copy(coverLookup = optBool(m, "coverLookup") ?: it.coverLookup, autoOpen = optBool(m, "autoOpen") ?: it.autoOpen,
+                    lyricsLookup = optBool(m, "lyricsLookup") ?: it.lyricsLookup, yandex = optBool(m, "yandex") ?: it.yandex)
+            }
+            "lyrics" -> parseLyrics(m)?.let { ly -> _state.update { it.copy(lyrics = ly) } }
+            "trackinfo" -> {
+                fun s(k: String) = if (!m.has(k) || m.isNull(k)) null else m.optString(k).ifBlank { null }
+                fun i(k: String) = if (!m.has(k) || m.isNull(k)) null else m.optInt(k).takeIf { it > 0 }
+                val info = TrackInfo(m.optString("artKey"), s("album"), s("date"), s("genre"), i("track"), i("tracks"),
+                    s("kind"), s("label"), s("isrc"), i("bpm"), optBool(m, "explicit"))
+                _state.update { it.copy(trackInfo = info) }
             }
             "spec" -> {
                 // Каждый кадр — новый массив: StateFlow сравнивает массивы по ссылке, тот же объект не дал бы обновления.
                 val b = runCatching { android.util.Base64.decode(m.optString("b"), 0) }.getOrNull()
                 if (b != null && b.isNotEmpty()) _spectrum.value = b
+                // Поля анализатора есть только у нового ПК и только когда он включён; без l и r — как раньше.
+                if (m.has("l") && m.has("r")) parseStereo(m)?.let { _analyzer.value = it }
             }
+            "loud" -> _loud.value = LoudSample(if (m.isNull("v")) null else m.optDouble("v").toFloat())
+            "tempo" -> _tempo.value = TempoMsg(
+                if (!m.has("bpm") || m.isNull("bpm")) null else m.optDouble("bpm").toFloat(),
+                m.optDouble("conf").toFloat(), m.optDouble("phase").toFloat(), m.optInt("beat"), SystemClock.elapsedRealtime())
             "art" -> {
                 val key = m.optString("artKey")
                 val hq = m.optBoolean("hq")
@@ -340,12 +397,17 @@ class Connection(private val ctx: Context, private val scope: CoroutineScope) {
                     if (p == null || p.key != key || shouldReplaceArt(p.hq, hq)) pendingArt = ArtEntry(key, bytes, hq)
                 }
             }
-            "error" -> _state.update { it.copy(error = m.optString("msg")) }
+            "error" -> _state.update { it.copy(error = m.optString("msg"), errorCode = m.optString("code").ifEmpty { null }) }
             "tiles" -> {
                 val arr = m.optJSONArray("tiles") ?: JSONArray()
                 _state.update { it.copy(tiles = (0 until arr.length()).map { i -> Tile.from(arr.getJSONObject(i)) }) }
             }
-            "sensors" -> m.optJSONObject("s")?.let { s -> _state.update { it.copy(sensors = Sensors.from(s)) } }
+            "sensors" -> m.optJSONObject("s")?.let { s ->
+                _state.update {
+                    val sensors = Sensors.from(s)
+                    it.copy(sensors = sensors, gpuTrend = appendCapped(it.gpuTrend, sensors.gpuLoad, GPU_TREND_SIZE))
+                }
+            }
             "wallpaper" -> {
                 val jpg = runCatching { android.util.Base64.decode(m.optString("jpg"), 0) }.getOrNull()
                 if (jpg != null) _state.update { it.copy(wallpaper = jpg) }
@@ -392,7 +454,8 @@ class Connection(private val ctx: Context, private val scope: CoroutineScope) {
                         m.optBoolean("muted"),
                         l("pos"), l("dur"), l("at"),
                         if (m.has("rate") && !m.isNull("rate")) m.optDouble("rate") else 1.0,
-                        artCache.hq, key, m.optBoolean("canSeek")))
+                        artCache.hq, key, m.optBoolean("canSeek"),
+                        parseAlbum(if (m.has("album")) m.opt("album") else null)))
                 }
             }
         }
@@ -401,6 +464,11 @@ class Connection(private val ctx: Context, private val scope: CoroutineScope) {
     // ---------- Команды на ПК ----------
 
     private fun send(o: JSONObject) { ws?.send(o.toString()) }
+
+    /** Сообщить ПК язык интерфейса (выбранный на телефоне). Старый ПК незнакомое поле lang просто пропускает. */
+    fun sendLanguage() {
+        send(JSONObject().put("t", "settings").put("lang", savedUiLanguage(prefs)))
+    }
     fun sendCode(code: String) {
         synchronized(socketLock) {
             if (_state.value.link != LinkState.NeedCode) return
@@ -439,10 +507,60 @@ class Connection(private val ctx: Context, private val scope: CoroutineScope) {
         if (!on) _spectrum.value = null
     }
 
+    /** Включить/выключить анализатор на ПК (нужен, только пока открыта страница анализатора без текста песни). */
+    fun analyzerOn(on: Boolean) {
+        send(JSONObject().put("t", "analyzer").put("on", on))
+        if (!on) clearAnalyzer()
+    }
+
+    private fun clearAnalyzer() {
+        _analyzer.value = null
+        _loud.value = null
+        _tempo.value = null
+    }
+
+    /** Кадр анализатора из сообщения spec; null — если полосы не разобрались. pk/clip нет в сообщении — 0/false. */
+    private fun parseStereo(m: JSONObject): StereoFrame? {
+        val l = runCatching { android.util.Base64.decode(m.optString("l"), 0) }.getOrNull()
+        val r = runCatching { android.util.Base64.decode(m.optString("r"), 0) }.getOrNull()
+        if (l == null || r == null || l.isEmpty() || r.isEmpty()) return null
+        val pk = m.optJSONArray("pk")
+        val clip = m.optJSONArray("clip")
+        return StereoFrame(l, r, pk?.optInt(0, 0) ?: 0, pk?.optInt(1, 0) ?: 0,
+            (clip?.optInt(0, 0) ?: 0) != 0, (clip?.optInt(1, 0) ?: 0) != 0,
+            m.optDouble("bal", 0.0).toFloat(), m.optDouble("wid", 0.0).toFloat())
+    }
+
     /** Искать ли обложки в интернете (ПК запомнит); локально меняем сразу, не дожидаясь ответа. */
     fun setCoverLookup(on: Boolean) {
         send(JSONObject().put("t", "settings").put("coverLookup", on))
         _state.update { it.copy(coverLookup = on) }
+    }
+
+    /** «Текст песен и сведения о треке» — переключатель живёт на ПК (ищет ПК). */
+    fun setLyricsLookup(on: Boolean) {
+        send(JSONObject().put("t", "settings").put("lyricsLookup", on))
+        _state.update { it.copy(lyricsLookup = on) }
+    }
+
+    /** Булево поле сообщения или null, если его нет (старый ПК). */
+    private fun optBool(m: JSONObject, k: String): Boolean? = if (m.has(k) && !m.isNull(k)) m.optBoolean(k) else null
+
+    /**
+     * {t:"lyrics", artKey, lines:[[ms,"текст"],…], source} → Lyrics. Битые строки пропускаем, ничего не роняем;
+     * пустой или битый список — null (тогда на стр. 2 остаётся анализатор).
+     */
+    private fun parseLyrics(m: JSONObject): Lyrics? {
+        val arr = m.optJSONArray("lines") ?: return null
+        val lines = ArrayList<LyricLine>(arr.length())
+        for (i in 0 until arr.length()) {
+            val pair = arr.optJSONArray(i) ?: continue
+            if (pair.length() < 2) continue
+            val ms = pair.optLong(0, -1)
+            if (ms < 0) continue
+            lines += LyricLine(ms, pair.optString(1))
+        }
+        return if (lines.isEmpty()) null else Lyrics(m.optString("artKey"), lines, m.optString("source"))
     }
 
     /** Открывать ли SideDeck на телефоне, когда ПК его находит (ПК запомнит в AutoOpen); локально — сразу. */

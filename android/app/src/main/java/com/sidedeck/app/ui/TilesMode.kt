@@ -1,5 +1,7 @@
 package com.sidedeck.app.ui
 
+import com.sidedeck.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -114,7 +116,7 @@ fun TilesMode(state: UiState, conn: Connection) {
             }
         }
         if (state.tiles.isEmpty()) Text(
-            "Кнопок пока нет. Нажмите на шестерёнку справа сверху, чтобы добавить программы и действия.",
+            stringResource(R.string.sd_tiles_empty),
             color = Glass.TextDim, fontSize = 15.sp, textAlign = TextAlign.Center, modifier = Modifier.align(Alignment.Center).padding(24.dp),
         )
         state.error?.let { Text(it, color = Glass.Danger, modifier = Modifier.align(Alignment.BottomCenter).glass(CircleShape).padding(horizontal = 16.dp, vertical = 8.dp)) }
@@ -187,7 +189,7 @@ private fun DeckKey(tile: Tile, modifier: Modifier, onClick: () -> Unit) {
             TileIcon(tile, 46.dp)
             Spacer(Modifier.height(7.dp))
             Text(
-                tile.title, color = Glass.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                presetTitle(tile.icon, tile.title), color = Glass.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
         }
@@ -207,14 +209,14 @@ private fun TilesSetup(state: UiState, conn: Connection, onDone: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 12.dp)) {
         // Заголовок (слева место под кнопку «назад» режима).
         Row(Modifier.fillMaxWidth().padding(start = 60.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Настройка кнопок", color = Glass.Text, fontSize = 22.sp, fontWeight = FontWeight.Light, modifier = Modifier.weight(1f))
-            Text("Готово", color = Glass.Accent, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+            Text(stringResource(R.string.sd_tiles_setup), color = Glass.Text, fontSize = 22.sp, fontWeight = FontWeight.Light, modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.sd_done), color = Glass.Accent, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.clip(CircleShape).clickable(onClick = onDone).glass(CircleShape).padding(horizontal = 18.dp, vertical = 8.dp))
         }
         Spacer(Modifier.height(10.dp))
 
         // Текущие кнопки: порядок стрелками, удаление крестиком.
-        if (tiles.isEmpty()) Text("Кнопок пока нет — выберите программы или действия ниже.", color = Glass.TextDim, fontSize = 13.sp)
+        if (tiles.isEmpty()) Text(stringResource(R.string.sd_tiles_choose), color = Glass.TextDim, fontSize = 13.sp)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             itemsIndexed(tiles, key = { _, t -> t.id }) { i, t ->
                 Row(Modifier.animateItem().glass(RoundedCornerShape(18.dp)).padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -222,7 +224,7 @@ private fun TilesSetup(state: UiState, conn: Connection, onDone: () -> Unit) {
                         save(tiles.toMutableList().apply { add(i - 1, removeAt(i)) })
                     }
                     TileIcon(t, 28.dp)
-                    Text(t.title, color = Glass.Text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    Text(presetTitle(t.icon, t.title), color = Glass.Text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.widthIn(max = 120.dp).padding(horizontal = 6.dp))
                     SmallBtn(Icons.AutoMirrored.Rounded.KeyboardArrowRight, enabled = i < tiles.lastIndex) {
                         save(tiles.toMutableList().apply { add(i + 1, removeAt(i)) })
@@ -235,7 +237,7 @@ private fun TilesSetup(state: UiState, conn: Connection, onDone: () -> Unit) {
 
         // Вкладки источников.
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Программы", "Действия", "Ссылка").forEachIndexed { i, name ->
+            listOf(stringResource(R.string.sd_apps), stringResource(R.string.sd_actions), stringResource(R.string.sd_link)).forEachIndexed { i, name ->
                 Text(name, color = if (tab == i) Color(0xFF111827) else Glass.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.clip(CircleShape)
                         .then(if (tab == i) Modifier.background(Color.White.copy(0.9f)) else Modifier.glass(CircleShape))
@@ -274,16 +276,16 @@ private fun AppsPicker(state: UiState, conn: Connection, onPick: (com.sidedeck.a
     if (apps == null) {
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             CircularProgressIndicator(color = Glass.Accent)
-            Text("Загружаю программы с компьютера…", color = Glass.TextDim, modifier = Modifier.padding(top = 12.dp))
+            Text(stringResource(R.string.sd_apps_loading), color = Glass.TextDim, modifier = Modifier.padding(top = 12.dp))
         }
         return
     }
     Column {
         OutlinedTextField(
-            query, { query = it }, singleLine = true, placeholder = { Text("Поиск программы") },
+            query, { query = it }, singleLine = true, placeholder = { Text(stringResource(R.string.sd_search_app)) },
             leadingIcon = { Icon(Icons.Rounded.Search, null) }, modifier = Modifier.fillMaxWidth(),
         )
-        added?.let { Text("Добавлено: $it", color = Glass.Accent, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp)) }
+        added?.let { Text(stringResource(R.string.sd_added, it), color = Glass.Accent, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp)) }
         val shown = remember(apps, query) { apps.filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) } }
         LazyVerticalGrid(GridCells.Adaptive(104.dp), Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(shown, key = { it.id }) { app ->
@@ -314,21 +316,21 @@ private fun ActionsPicker(onPick: (Preset) -> Unit) {
                 Box(Modifier.size(36.dp).clip(CircleShape).background(parseColor(p.color).copy(0.35f)), contentAlignment = Alignment.Center) {
                     AppIcon(p.key, p.vector, 20.dp, Glass.Text)
                 }
-                Text(p.title, color = Glass.Text, fontSize = 13.sp, maxLines = 2, modifier = Modifier.padding(start = 10.dp))
+                Text(presetTitle(p.key, p.title), color = Glass.Text, fontSize = 13.sp, maxLines = 2, modifier = Modifier.padding(start = 10.dp))
             }
         }
         item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
             Column(Modifier.glass(RoundedCornerShape(20.dp)).padding(14.dp)) {
-                Text("Своё сочетание клавиш", color = Glass.TextDim, fontSize = 13.sp)
+                Text(stringResource(R.string.sd_custom_shortcut), color = Glass.TextDim, fontSize = 13.sp)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(comboTitle, { comboTitle = it.take(40) }, singleLine = true, label = { Text("Название") }, modifier = Modifier.weight(1f))
+                    OutlinedTextField(comboTitle, { comboTitle = it.take(40) }, singleLine = true, label = { Text(stringResource(R.string.sd_name)) }, modifier = Modifier.weight(1f))
                     Spacer(Modifier.width(8.dp))
-                    OutlinedTextField(combo, { combo = it }, singleLine = true, label = { Text("Например: ctrl+alt+t") }, modifier = Modifier.weight(1f))
+                    OutlinedTextField(combo, { combo = it }, singleLine = true, label = { Text(stringResource(R.string.sd_shortcut_example)) }, modifier = Modifier.weight(1f))
                     Spacer(Modifier.width(8.dp))
                     Button(enabled = comboTitle.isNotBlank() && combo.isNotBlank(), onClick = {
                         onPick(Preset("act_keys", comboTitle.trim(), "keys", combo.trim().lowercase(), KeysVector, "#475569"))
                         combo = ""; comboTitle = ""
-                    }) { Text("Добавить") }
+                    }) { Text(stringResource(R.string.sd_add)) }
                 }
             }
         }
@@ -341,13 +343,33 @@ private fun LinkForm(onAdd: (String, String) -> Unit) {
     var title by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
     Column(Modifier.glass(RoundedCornerShape(20.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Откроется на компьютере в браузере или в нужной программе.", color = Glass.TextDim, fontSize = 13.sp)
+        Text(stringResource(R.string.sd_link_hint), color = Glass.TextDim, fontSize = 13.sp)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(title, { title = it.take(40) }, singleLine = true, label = { Text("Название") }, modifier = Modifier.weight(1f))
+            OutlinedTextField(title, { title = it.take(40) }, singleLine = true, label = { Text(stringResource(R.string.sd_name)) }, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(8.dp))
-            OutlinedTextField(url, { url = it }, singleLine = true, label = { Text("Адрес: https://… или steam://…") }, modifier = Modifier.weight(1.4f))
+            OutlinedTextField(url, { url = it }, singleLine = true, label = { Text(stringResource(R.string.sd_link_example)) }, modifier = Modifier.weight(1.4f))
             Spacer(Modifier.width(8.dp))
-            Button(enabled = title.isNotBlank() && url.contains(":"), onClick = { onAdd(title.trim(), url.trim()); title = ""; url = "" }) { Text("Добавить") }
+            Button(enabled = title.isNotBlank() && url.contains(":"), onClick = { onAdd(title.trim(), url.trim()); title = ""; url = "" }) { Text(stringResource(R.string.sd_add)) }
         }
     }
+}
+
+@Composable
+private fun presetTitle(key: String, fallback: String): String {
+    if (PresetByKey[key]?.title != fallback) return fallback
+    val resource = when (key) {
+        "act_playpause" -> R.string.sd_tile_play
+        "act_next" -> R.string.sd_tile_next
+        "act_prev" -> R.string.sd_tile_prev
+        "act_mute" -> R.string.sd_tile_mute
+        "act_volup" -> R.string.sd_tile_volup
+        "act_voldown" -> R.string.sd_tile_voldown
+        "act_taskmgr" -> R.string.sd_tile_taskmgr
+        "act_desktop" -> R.string.sd_tile_desktop
+        "act_screenshot" -> R.string.sd_tile_screenshot
+        "act_explorer" -> R.string.sd_tile_explorer
+        "act_discordmic" -> R.string.sd_tile_discordmic
+        else -> return fallback
+    }
+    return stringResource(resource)
 }

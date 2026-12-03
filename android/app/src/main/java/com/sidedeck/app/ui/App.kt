@@ -1,10 +1,15 @@
 package com.sidedeck.app.ui
 
+import com.sidedeck.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
@@ -58,23 +63,28 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sidedeck.app.AUTO_LEAVE_MS
 import com.sidedeck.app.LinkState
 import com.sidedeck.app.MainViewModel
 import com.sidedeck.app.UiState
+import com.sidedeck.app.shouldLeaveMedia
+import kotlinx.coroutines.delay
+import android.os.SystemClock
 
 /**
  * Режимы-экраны. icon — имя картинки (ic_mode_<icon>.png, если положишь свою), vector — заглушка,
  * tint — цвет свечения плитки на главном.
  */
-enum class Mode(val title: String, val icon: String, val vector: ImageVector, val tint: Color) {
-    Clock("Часы", "mode_clock", Icons.Rounded.Schedule, Color(0xFF818CF8)),
-    Media("Медиа", "mode_media", Icons.Rounded.MusicNote, Color(0xFFA78BFA)),
-    Game("Игры · FPS", "mode_game", Icons.Rounded.SportsEsports, Color(0xFF4ADE80)),
-    Sensors("Датчики", "mode_sensors", Icons.Rounded.Thermostat, Color(0xFFFB923C)),
-    Tiles("Кнопки", "mode_tiles", Icons.Rounded.GridView, Color(0xFF38BDF8)),
-    Touchpad("Тачпад", "mode_touchpad", Icons.Rounded.TouchApp, Color(0xFF34D399)),
-    Screen("Второй экран", "mode_screen", Icons.Rounded.DesktopWindows, Color(0xFFF472B6)),
-    Settings("Настройки", "mode_settings", Icons.Rounded.Settings, Color(0xFFCBD5E1)),
+enum class Mode(val titleRes: Int, val icon: String, val vector: ImageVector, val tint: Color) {
+    Clock(R.string.sd_mode_clock, "mode_clock", Icons.Rounded.Schedule, Color(0xFF818CF8)),
+    Media(R.string.sd_mode_media, "mode_media", Icons.Rounded.MusicNote, Color(0xFFA78BFA)),
+    // Бывший режим «Игры · FPS»: теперь FPS — часть «Датчиков». Оставлен, чтобы сохранённый Game открывал «Датчики».
+    Game(R.string.sd_mode_game, "mode_game", Icons.Rounded.SportsEsports, Color(0xFF4ADE80)),
+    Sensors(R.string.sd_mode_sensors, "mode_sensors", Icons.Rounded.Thermostat, Color(0xFFFB923C)),
+    Tiles(R.string.sd_mode_tiles, "mode_tiles", Icons.Rounded.GridView, Color(0xFF38BDF8)),
+    Touchpad(R.string.sd_mode_touchpad, "mode_touchpad", Icons.Rounded.TouchApp, Color(0xFF34D399)),
+    Screen(R.string.sd_mode_screen, "mode_screen", Icons.Rounded.DesktopWindows, Color(0xFFF472B6)),
+    Settings(R.string.sd_mode_settings, "mode_settings", Icons.Rounded.Settings, Color(0xFFCBD5E1)),
 }
 
 @Composable
@@ -84,8 +94,20 @@ fun SideDeckApp(vm: MainViewModel, state: UiState) {
         typography = AppTypography,
     ) {
         var mode by rememberSaveable { mutableStateOf<Mode?>(Mode.Clock) } // null = главный экран
+        // Сохранённый старый режим «Игры · FPS» (после обновления) открывает объединённые «Датчики»
+        LaunchedEffect(mode) { if (mode == Mode.Game) mode = Mode.Sensors }
+        // Запуск с --es mode … (ярлык, проверка по adb): открыть этот режим и забыть просьбу.
+        val requested by vm.openMode.collectAsStateWithLifecycle()
+        LaunchedEffect(requested) {
+            val name = requested ?: return@LaunchedEffect
+            if (name == "home") mode = null
+            else Mode.entries.firstOrNull { it.name.equals(name, ignoreCase = true) }?.let { mode = it }
+            vm.openMode.value = null
+        }
         val autoMedia by vm.autoMedia.collectAsStateWithLifecycle()
         var sawSession by rememberSaveable { mutableStateOf(false) }
+        // Свежее значение «плеер есть» для долгого ожидания внутри эффекта (state в нём устарел бы)
+        val hasNow by rememberUpdatedState(state.media.has)
         var wasConnected by rememberSaveable { mutableStateOf(false) }
         var offlineSettings by rememberSaveable { mutableStateOf(false) }
         val connected = state.link == LinkState.Connected
@@ -100,12 +122,20 @@ fun SideDeckApp(vm: MainViewModel, state: UiState) {
                 sawSession = false
             } else {
                 if (mode == Mode.Clock && state.media.has && state.media.playing) mode = Mode.Media
-                else if (mode == Mode.Media && !state.media.has && sawSession) mode = Mode.Clock
+                else if (mode == Mode.Media && !state.media.has && sawSession) {
+                    // Плеера нет: не уходим сразу (трек мог просто грузиться). Ждём 5 с;
+                    // если сеанс вернётся, эффект перезапустится и ожидание отменится.
+                    val since = SystemClock.elapsedRealtime()
+                    delay(AUTO_LEAVE_MS)
+                    // Уходим, только если за это время пользователь не открыл другой режим
+                    if (mode == Mode.Media && shouldLeaveMedia(hasNow, true, since, SystemClock.elapsedRealtime())) mode = Mode.Clock
+                }
                 sawSession = state.media.has
             }
         }
         val custom by vm.background.collectAsStateWithLifecycle()
         val bgMode by vm.bgMode.collectAsStateWithLifecycle()
+        val backgroundBlur by vm.backgroundBlur.collectAsStateWithLifecycle()
         // Обои ПК приходят JPEG-ом — раскодируем один раз на каждую новую картинку.
         val wallpaper = remember(state.wallpaper) {
             state.wallpaper?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }
@@ -113,6 +143,7 @@ fun SideDeckApp(vm: MainViewModel, state: UiState) {
         val bg = when (bgMode) { "windows" -> wallpaper; "custom" -> custom; else -> null }
         // Обложка трека: раскодируется и красится (акцент, копия для фона) в фоне, один раз на новую картинку.
         val cover = rememberCover(state.media.art, state.media.artKey)
+        val mediaSilk by vm.mediaSilk.collectAsStateWithLifecycle()
         val tileBounds = remember { mutableMapOf<Mode, ModeTileOrigin>() }
         var rootPosition by remember { mutableStateOf(Offset.Zero) }
         var viewport by remember { mutableStateOf(IntSize.Zero) }
@@ -124,10 +155,10 @@ fun SideDeckApp(vm: MainViewModel, state: UiState) {
         Box(Modifier.fillMaxSize().onSizeChanged { viewport = it }.onGloballyPositioned { rootPosition = it.positionInRoot() }) {
             // Обои ПК — всегда размыты (как стекло поверх рабочего стола). Своя картинка на часах — чёткая.
             // Второй экран сам закрывает фон видео — там фон не рисуем вовсе.
-            // На «Медиа» фон — размытая обложка; переход между фонами — плавный.
+            // На «Медиа» фон — живой «шёлк» в цветах обложки или размытая обложка; переход между фонами — плавный.
             if (mode != Mode.Screen) Crossfade(mode == Mode.Media && connected, animationSpec = tween(600), label = "backdrop") { media ->
-                val normal = @Composable { Backdrop(bg, blurred = bgMode == "windows" || mode != Mode.Clock) }
-                if (media) MediaBackdrop(cover, normal) else normal()
+                val normal = @Composable { Backdrop(bg, blurred = backgroundBlur && (bgMode == "windows" || mode != Mode.Clock)) }
+                if (media) MediaBackdrop(cover, silk = mediaSilk, playing = state.media.playing, blurred = backgroundBlur, fallback = normal) else normal()
             }
             when {
                 offlineSettings -> ModeFrame({ offlineSettings = false }, autoHide = false) { SettingsMode(vm) }
@@ -142,7 +173,8 @@ fun SideDeckApp(vm: MainViewModel, state: UiState) {
                                     targetContentZIndex = if (targetState == null) -1f else 0f
                                 }
                             },
-                            contentKey = { if (it == Mode.Media) Mode.Clock else it },
+                            // Game и Sensors — один экран: без второй копии «Датчиков» (иначе её уход прислал бы gameOn(false))
+                            contentKey = { when (it) { Mode.Media -> Mode.Clock; Mode.Game -> Mode.Sensors; else -> it } },
                         ) { current ->
                             if (current == null) {
                                 HomeScreen(
@@ -168,8 +200,12 @@ fun SideDeckApp(vm: MainViewModel, state: UiState) {
                                         Mode.Clock, Mode.Media -> ClockMediaMode(
                                             media = current == Mode.Media, vm = vm, state = state, cover = cover, onBack = ::returnHome,
                                         )
-                                        Mode.Game -> ModeFrame(::returnHome) { GameMode(state, vm.conn) }
-                                        Mode.Sensors -> ModeFrame(::returnHome) { SensorsMode(state.sensors) }
+                                        Mode.Game, Mode.Sensors -> {
+                                            val controls = rememberAutoHide()
+                                            ModeFrame(::returnHome, autoHideState = controls) {
+                                                SensorsMode(state, vm.conn, controls.visible)
+                                            }
+                                        }
                                         Mode.Tiles -> ModeFrame(::returnHome) { TilesMode(state, vm.conn) }
                                         Mode.Touchpad -> ModeFrame(::returnHome) { TouchpadMode(vm) }
                                         Mode.Screen -> ModeFrame(::returnHome) { ScreenMode(vm.conn, ::returnHome) }
@@ -243,28 +279,38 @@ private fun ClockMediaMode(media: Boolean, vm: MainViewModel, state: UiState, co
     val ambient by vm.clockAmbient.collectAsStateWithLifecycle()
     val glow by vm.mediaBassGlow.collectAsStateWithLifecycle()
     val pulse by vm.mediaBassPulse.collectAsStateWithLifecycle()
+    val silk by vm.mediaSilk.collectAsStateWithLifecycle()
+    val vinyl by vm.mediaVinyl.collectAsStateWithLifecycle()
+    val page2 by vm.mediaPage2.collectAsStateWithLifecycle()
+
+    // Страница листалки «Медиа» (0 — плеер, 1 — текст песни / анализатор). Вне «Медиа» всегда 0.
+    var page by remember { mutableIntStateOf(0) }
+    LaunchedEffect(media) { if (!media) page = 0 }
 
     val hideState = rememberAutoHide()
     ModeFrame(onBack, autoHideState = hideState, settings = {
         if (media) {
-            SettingSwitch("Свечение под басы", glow, vm::setMediaBassGlow)
-            SettingSwitch("Пульсация рамки", pulse, vm::setMediaBassPulse)
+            SettingSwitch(stringResource(R.string.sd_live_bg), silk, vm::setMediaSilk)
+            SettingSwitch(stringResource(R.string.sd_vinyl), vinyl, vm::setMediaVinyl)
+            SettingSwitch(stringResource(R.string.sd_bpm_page), page2 == "analyzer") { vm.setMediaPage2(if (it) "analyzer" else "lyrics") }
+            SettingSwitch(stringResource(R.string.sd_bass_glow), glow, vm::setMediaBassGlow)
+            SettingSwitch(stringResource(R.string.sd_bass_pulse), pulse, vm::setMediaBassPulse)
         } else {
-            SettingSwitch("Секунды", seconds, vm::setClockSeconds)
-            SettingSwitch("24-часовой формат", h24, vm::setClockH24)
-            SettingSwitch("Покачивание", sway, vm::setClockSway)
-            SettingSwitch("Пылинки", dust, vm::setClockDust)
-            SettingSwitch("Приглушать через 30 с", ambient, vm::setClockAmbient)
+            SettingSwitch(stringResource(R.string.sd_seconds), seconds, vm::setClockSeconds)
+            SettingSwitch(stringResource(R.string.sd_clock_h24), h24, vm::setClockH24)
+            SettingSwitch(stringResource(R.string.sd_sway), sway, vm::setClockSway)
+            SettingSwitch(stringResource(R.string.sd_dust), dust, vm::setClockDust)
+            SettingSwitch(stringResource(R.string.sd_dim_30), ambient, vm::setClockAmbient)
         }
     }) {
         ClockMode(
-            seconds, h24, sway, dust, docked = media, ambientEnabled = ambient, touchActivity = hideState.activity,
+            seconds, h24, sway, dust, docked = media, dockHidden = media && page == 1, ambientEnabled = ambient, touchActivity = hideState.activity,
         ) {
             AnimatedVisibility(
                 visible = media,
                 enter = fadeIn(tween(320, delayMillis = 140)) + scaleIn(tween(420, delayMillis = 100), initialScale = 0.98f),
                 exit = fadeOut(tween(180)),
-            ) { MediaMode(state, vm.conn, cover, glow, pulse) }
+            ) { MediaMode(state, vm.conn, cover, glow, pulse, vinyl, page2, vm::setMediaPage2) { page = it } }
         }
     }
 }
@@ -278,8 +324,10 @@ fun GlassIconButton(
     icon: String, vector: ImageVector, modifier: Modifier = Modifier, size: Int = 44,
     enabled: Boolean = true, onClick: () -> Unit,
 ) {
+    val source = remember { MutableInteractionSource() }
     Box(
-        modifier.size(size.dp).glass(CircleShape).then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier),
+        modifier.size(size.dp).springPress(source, 0.88f).glass(CircleShape)
+            .then(if (enabled) Modifier.clickable(interactionSource = source, indication = ripple(), onClick = onClick) else Modifier),
         contentAlignment = Alignment.Center,
     ) { AppIcon(icon, vector, size = (size * 0.5f).dp) }
 }
@@ -364,7 +412,7 @@ internal fun FadingButton(shown: Boolean, modifier: Modifier, button: @Composabl
 }
 
 /** Главный экран: стеклянные плитки режимов. Колонок 3 горизонтально, 2 вертикально. */
-private val homeModes = listOf(Mode.Media, Mode.Sensors, Mode.Clock, Mode.Tiles, Mode.Game, Mode.Touchpad, Mode.Screen, Mode.Settings)
+private val homeModes = listOf(Mode.Media, Mode.Sensors, Mode.Clock, Mode.Tiles, Mode.Touchpad, Mode.Screen, Mode.Settings)
 
 @Composable
 private fun HomeScreen(
@@ -375,7 +423,7 @@ private fun HomeScreen(
         val cols = if (landscape) 4 else 2
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
-                Modifier.glass(CircleShape).padding(horizontal = 12.dp, vertical = 6.dp),
+                Modifier.cascadeIn(0, baseDelayMs = 0).glass(CircleShape).padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.size(7.dp).clip(CircleShape).background(Color(0xFF4ADE80)))
@@ -387,12 +435,15 @@ private fun HomeScreen(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 homeModes.chunked(cols).forEachIndexed { index, row ->
                     Row(Modifier.weight(if (index == 0) 1.30f else 1f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        row.forEach { item ->
+                        row.forEachIndexed { column, item ->
                             val liveTile = item == Mode.Media || item == Mode.Sensors
                             val weight = if (landscape && index == 0) { if (liveTile) 1.22f else 0.78f } else 1f
+                            // Каскад — по диагонали: строка + столбец, чтобы плитки «волной» шли из левого верхнего угла.
+                            // Он стоит ПОСЛЕ onGloballyPositioned: сдвиг слоя не искажает рамку плитки для перехода в режим.
                             ModeTile(
                                 item, state, cover,
-                                Modifier.weight(weight).fillMaxHeight().onGloballyPositioned { onTilePositioned(item, it.boundsInRoot()) },
+                                Modifier.weight(weight).fillMaxHeight().onGloballyPositioned { onTilePositioned(item, it.boundsInRoot()) }
+                                    .cascadeIn(1 + index + column),
                             ) { open(item) }
                         }
                     }
@@ -407,16 +458,33 @@ private fun ModeTile(mode: Mode, state: UiState, cover: Cover?, modifier: Modifi
     val activeTrack = mode == Mode.Media && state.media.has
     val tint = if (activeTrack) cover?.accent ?: mode.tint else mode.tint
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp)
+    val source = remember { MutableInteractionSource() }
     BoxWithConstraints(
-        modifier.glass(shape)
+        modifier.springPress(source).glass(shape)
             .background(Brush.verticalGradient(listOf(tint.copy(alpha = 0.18f), Color.Transparent)))
-            .clickable(onClick = onClick)
+            .clickable(interactionSource = source, indication = ripple(), onClick = onClick)
             .padding(12.dp),
     ) {
         val showSummary = maxHeight >= 66.dp
         val titleSize = if (maxWidth < 120.dp) 14.sp else 17.sp
         val iconSize = if (showSummary) 32.dp else 24.dp
         AppIcon(mode.icon, mode.vector, iconSize, tint)
+        // Живые плитки: у «Медиа» прыгает эквалайзер, пока играет музыка; у «Датчиков» — мини-график загрузки GPU.
+        // Справа сверху, где у «Медиа» может стоять обложка, — поэтому эквалайзер смещаем левее неё.
+        if (mode == Mode.Media && activeTrack && state.media.playing && maxWidth > 84.dp) {
+            val withCover = cover != null && maxHeight > 88.dp
+            MiniEqualizer(
+                state.media.playing, tint,
+                Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = if (withCover) 56.dp else 4.dp).size(width = 18.dp, height = 16.dp),
+            )
+        }
+        if (mode == Mode.Sensors && showSummary && maxWidth > 110.dp && state.gpuTrend.size >= 2) {
+            LoadTrace(
+                state.gpuTrend, tint,
+                Modifier.align(Alignment.TopEnd).padding(top = 4.dp).size(width = (maxWidth * 0.45f).coerceAtMost(120.dp), height = 30.dp),
+                capacity = com.sidedeck.app.GPU_TREND_SIZE,
+            )
+        }
         if (activeTrack && cover != null && maxWidth > 84.dp && maxHeight > 88.dp) {
             Image(
                 cover.full, contentDescription = null,
@@ -425,18 +493,21 @@ private fun ModeTile(mode: Mode, state: UiState, cover: Cover?, modifier: Modifi
             )
         }
         Column(Modifier.align(Alignment.BottomStart)) {
-            Text(mode.title, color = Glass.Text, fontSize = titleSize,
+            Text(stringResource(mode.titleRes), color = Glass.Text, fontSize = titleSize,
                 fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (showSummary) {
                 when (mode) {
                     Mode.Media -> Text(
-                        if (activeTrack) state.media.title.ifBlank { "Без названия" } else "Нет трека",
+                        if (activeTrack) state.media.title.ifBlank { stringResource(R.string.sd_untitled) } else stringResource(R.string.sd_no_track),
                         color = Glass.TextDim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
-                    Mode.Sensors -> Text(
-                        "GPU " + fmt(state.sensors.gpuTemp, " °C"), color = tempColor(state.sensors.gpuTemp),
-                        fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1,
-                    )
+                    Mode.Sensors -> {
+                        val color by animateColorAsState(tempColor(state.sensors.gpuTemp), tween(450), label = "tileTemp")
+                        RollingText(
+                            "GPU " + fmt(state.sensors.gpuTemp, " °C"),
+                            TextStyle(color = color, fontSize = 13.sp, fontWeight = FontWeight.Medium, fontFamily = Manrope),
+                        )
+                    }
                     else -> Unit
                 }
             }
@@ -468,41 +539,50 @@ private fun ConnectScreen(state: UiState, reconnecting: Boolean, sendCode: (Stri
                         LinkState.NeedCode -> {
                             AppIcon("pair", Icons.Rounded.Key, 32.dp, Glass.Accent)
                             Spacer(Modifier.height(8.dp))
-                            Text("Введите код с компьютера", color = Glass.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.sd_enter_code), color = Glass.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                             Text(
-                                "В меню SideDeck на ПК выберите «Код для телефона».",
+                                stringResource(R.string.sd_code_hint),
                                 color = Glass.TextDim, fontSize = 13.sp, textAlign = TextAlign.Center,
                             )
                             Spacer(Modifier.height(12.dp))
                             OutlinedTextField(
                                 code, { v -> code = v.filter(Char::isDigit).take(6) }, singleLine = true,
-                                label = { Text("Код подключения") },
+                                label = { Text(stringResource(R.string.sd_pairing_code)) },
                                 textStyle = LocalTextStyle.current.copy(fontSize = 24.sp, color = Glass.Text, textAlign = TextAlign.Center, letterSpacing = 5.sp),
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                             )
                             Spacer(Modifier.height(8.dp))
                             Button(onClick = { sendCode(code) }, enabled = code.length == 6 && link == LinkState.NeedCode) {
-                                Text("Подключить")
+                                Text(stringResource(R.string.sd_connect))
                             }
-                            state.error?.let { Text(it, color = Glass.Danger, modifier = Modifier.padding(top = 8.dp)) }
+                            val error = when (state.errorCode) {
+                                "bad_code" -> stringResource(R.string.sd_bad_code)
+                                "locked" -> stringResource(R.string.sd_code_locked)
+                                else -> state.error
+                            }
+                            error?.let { Text(it, color = Glass.Danger, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp)) }
                         }
                         else -> {
                             val ready = phase == LinkState.Connected
+                            // Пока ищем ПК — радар: от значка расходятся кольца. Нашли — галочка.
                             if (ready) AppIcon("connected", Icons.Rounded.CheckCircle, 34.dp, Color(0xFF87E1D2))
-                            else CircularProgressIndicator(Modifier.size(34.dp), color = Color(0xFF87E1D2), strokeWidth = 2.dp)
-                            Spacer(Modifier.height(12.dp))
+                            else RadarPulse(Color(0xFF87E1D2), Modifier.size(84.dp)) {
+                                AppIcon(if (state.via == "USB") "usb" else "wifi",
+                                    if (state.via == "USB") Icons.Rounded.Usb else Icons.Rounded.Wifi, 22.dp, Color(0xFF87E1D2))
+                            }
+                            Spacer(Modifier.height(if (ready) 12.dp else 4.dp))
                             val title = when {
-                                ready -> "Компьютер подключён"
-                                reconnecting -> "Восстанавливаем связь"
-                                phase == LinkState.Connecting -> "Подключаемся к компьютеру"
-                                else -> "Ищем компьютер"
+                                ready -> stringResource(R.string.sd_pc_connected)
+                                reconnecting -> stringResource(R.string.sd_reconnecting)
+                                phase == LinkState.Connecting -> stringResource(R.string.sd_connecting)
+                                else -> stringResource(R.string.sd_discovering)
                             }
                             Text(title, color = Glass.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
                             val detail = when {
                                 ready -> state.pcName
-                                reconnecting -> "После подключения SideDeck вернётся к открытому режиму."
-                                phase == LinkState.Connecting -> "Ждём ответа SideDeck на ПК."
-                                else -> "Запустите SideDeck на ПК. Подключите кабель с отладкой по USB или проверьте, что устройства в одной сети Wi-Fi."
+                                reconnecting -> stringResource(R.string.sd_reconnect_hint)
+                                phase == LinkState.Connecting -> stringResource(R.string.sd_waiting_pc)
+                                else -> stringResource(R.string.sd_find_pc_hint)
                             }
                             if (detail.isNotBlank()) Text(
                                 detail, color = Glass.TextDim, fontSize = 13.sp, textAlign = TextAlign.Center,
@@ -512,7 +592,7 @@ private fun ConnectScreen(state: UiState, reconnecting: Boolean, sendCode: (Stri
                     }
                 }
             }
-            if (link != LinkState.Connected) TextButton(onClick = openSettings) { Text("Настройки", color = Glass.Accent) }
+            if (link != LinkState.Connected) TextButton(onClick = openSettings) { Text(stringResource(R.string.sd_mode_settings), color = Glass.Accent) }
         }
     }
 }
