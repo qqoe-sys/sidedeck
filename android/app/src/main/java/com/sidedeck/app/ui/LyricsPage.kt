@@ -1,7 +1,10 @@
 package com.sidedeck.app.ui
 
+import android.os.SystemClock
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -38,9 +41,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sidedeck.app.Connection
+import com.sidedeck.app.LYRICS_WAIT_MS
 import com.sidedeck.app.LyricLine
 import com.sidedeck.app.MediaInfo
+import com.sidedeck.app.controlsTap
 import com.sidedeck.app.currentLineIndex
+import com.sidedeck.app.noLyricsText
 import com.sidedeck.app.positionNow
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -57,9 +63,17 @@ private const val CURRENT_SCALE = 30f / 26f
  * на трети высоты. Касание строки — перемотка на неё (если плеер умеет). Листнул пальцем — автопрокрутка
  * ждёт 4 с. Сверху — мини-обложка, название и ⏯, снизу — тонкая полоса времени.
  * active — страница на экране: только тогда тикает позиция и работает автопрокрутка (экономим батарею).
+ * controls — интерфейс страницы показан: ⏯ и полоса времени видны только тогда (мини-обложка и название — всегда).
+ * Пока интерфейс спрятан, касание строки только показывает его (onShow), не перематывая трек.
  */
 @Composable
-fun LyricsPage(m: MediaInfo, lines: List<LyricLine>, conn: Connection, cover: Cover?, accent: Color, active: Boolean) {
+fun LyricsPage(
+    m: MediaInfo, lines: List<LyricLine>, conn: Connection, cover: Cover?, accent: Color, active: Boolean,
+    controls: Boolean, onShow: () -> Unit,
+) {
+    // Свежее значение для обработчиков касания строк (они могли быть созданы до показа интерфейса).
+    val controlsNow by rememberUpdatedState(controls)
+    val barAlpha by animateFloatAsState(if (controls) 1f else 0f, tween(200), label = "lyricsBar")
     // Позиция трека «едет» сама (по часам ПК): тик 150 мс, только пока страница видна и трек играет.
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(active, m.playing, m.posMs, m.atMs, m.rate) {
@@ -95,7 +109,7 @@ fun LyricsPage(m: MediaInfo, lines: List<LyricLine>, conn: Connection, cover: Co
         val insets = if (maxWidth > maxHeight) CardInsets.Landscape else CardInsets.Portrait
         val dur = m.durMs
         Column(Modifier.fillMaxSize().cardPadding(insets)) {
-            TopBar(m, conn, cover, accent)
+            TopBar(m, conn, cover, accent, controls, onShow)
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 val third = maxHeight / 3
                 LazyColumn(
@@ -116,14 +130,19 @@ fun LyricsPage(m: MediaInfo, lines: List<LyricLine>, conn: Connection, cover: Co
                         },
                 ) {
                     itemsIndexed(lines, key = { i, _ -> i }) { i, line ->
-                        LyricRow(line, i, index, accent, m.canSeek) { conn.seek(m.artKey, line.ms) }
+                        LyricRow(line, i, index, accent, m.canSeek) {
+                            // Первое касание при спрятанном интерфейсе только показывает его — без перемотки.
+                            if (controlsTap(controlsNow)) conn.seek(m.artKey, line.ms)
+                            onShow()
+                        }
                     }
                 }
             }
-            // Тонкая полоса времени (без ползунка — перематывают касанием строки).
+            // Тонкая полоса времени (без ползунка — перематывают касанием строки). Видна вместе с интерфейсом;
+            // место под неё есть всегда, прячется только прозрачностью слоя — строки не прыгают.
             if (dur != null && dur > 0) {
                 val frac = (pos.toFloat() / dur).coerceIn(0f, 1f)
-                Box(Modifier.fillMaxWidth().padding(top = 6.dp).height(2.dp).drawBehind {
+                Box(Modifier.fillMaxWidth().padding(top = 6.dp).height(2.dp).graphicsLayer { alpha = barAlpha }.drawBehind {
                     val y = size.height / 2
                     drawLine(Color.White.copy(alpha = 0.16f), Offset(0f, y), Offset(size.width, y), size.height)
                     drawLine(accent, Offset(0f, y), Offset(size.width * frac, y), size.height)
@@ -162,9 +181,12 @@ private fun LyricRow(line: LyricLine, i: Int, current: Int, accent: Color, canSe
     )
 }
 
-/** Верхняя полоса: мини-обложка, «название · артист», ⏯. */
+/**
+ * Верхняя полоса: мини-обложка, «название · артист», ⏯. Обложка и название видны всегда, ⏯ — только вместе
+ * с интерфейсом страницы (controls); место под него остаётся, чтобы название не прыгало.
+ */
 @Composable
-private fun TopBar(m: MediaInfo, conn: Connection, cover: Cover?, accent: Color) {
+internal fun TopBar(m: MediaInfo, conn: Connection, cover: Cover?, accent: Color, controls: Boolean, onShow: () -> Unit) {
     Row(Modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
         val shape = RoundedCornerShape(8.dp)
         if (cover != null) Image(cover.full, null, Modifier.size(32.dp).clip(shape), contentScale = ContentScale.Crop)
@@ -174,13 +196,55 @@ private fun TopBar(m: MediaInfo, conn: Connection, cover: Cover?, accent: Color)
             color = Glass.TextDim, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
         )
-        Box(
-            Modifier.size(36.dp).clip(CircleShape).background(accent.copy(alpha = 0.16f))
-                .clickable { conn.media("toggle") },
-            contentAlignment = Alignment.Center,
-        ) {
-            if (m.playing) AppIcon("pause", Icons.Rounded.Pause, 22.dp, Glass.Text)
-            else AppIcon("play", Icons.Rounded.PlayArrow, 24.dp, Glass.Text)
+        Box(Modifier.size(36.dp)) {
+            // Спрятанная кнопка убирается целиком (после затухания) — касание идёт мимо неё, на страницу.
+            androidx.compose.animation.AnimatedVisibility(controls, enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
+                Box(
+                    Modifier.size(36.dp).clip(CircleShape).background(accent.copy(alpha = 0.16f))
+                        .clickable { conn.media("toggle"); onShow() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (m.playing) AppIcon("pause", Icons.Rounded.Pause, 22.dp, Glass.Text)
+                    else AppIcon("play", Icons.Rounded.PlayArrow, 24.dp, Glass.Text)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Страница 2, когда выбран «Текст», а текста для трека нет: та же верхняя полоса, по центру надпись
+ * (noLyricsText) и подсказка; касание надписи переключает страницу на BPM (onToAnalyzer).
+ * Анализатор здесь не работает. trackSeenAt — когда телефон увидел этот трек (elapsedRealtime).
+ */
+@Composable
+fun NoLyricsPage(
+    m: MediaInfo, lyricsLookup: Boolean?, trackSeenAt: Long, conn: Connection, cover: Cover?, accent: Color,
+    controls: Boolean, onShow: () -> Unit, onToAnalyzer: () -> Unit,
+) {
+    // «Ищу текст…» должно смениться на «нет текста» ровно через 8 с: одна отложенная перекомпоновка, без тиканья.
+    var now by remember(trackSeenAt) { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(trackSeenAt, lyricsLookup) {
+        val left = LYRICS_WAIT_MS - (SystemClock.elapsedRealtime() - trackSeenAt)
+        if (left > 0) { delay(left); now = SystemClock.elapsedRealtime() }
+    }
+    val text = noLyricsText(lyricsLookup, now - trackSeenAt)
+    BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout)) {
+        val insets = if (maxWidth > maxHeight) CardInsets.Landscape else CardInsets.Portrait
+        Column(Modifier.fillMaxSize().cardPadding(insets)) {
+            TopBar(m, conn, cover, accent, controls, onShow)
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Column(
+                    Modifier.clip(RoundedCornerShape(16.dp))
+                        .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onToAnalyzer)
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(text, color = Glass.Text, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Нажмите, чтобы переключить на BPM", color = Glass.TextDim, fontSize = 14.sp,
+                        modifier = Modifier.padding(top = 6.dp))
+                }
+            }
         }
     }
 }

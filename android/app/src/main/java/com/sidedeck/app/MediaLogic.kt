@@ -60,3 +60,40 @@ const val AUTO_LEAVE_MS = 5000L
  */
 fun shouldLeaveMedia(has: Boolean, sawSession: Boolean, noSessionSinceMs: Long, nowMs: Long): Boolean =
     !has && sawSession && noSessionSinceMs > 0 && nowMs - noSessionSinceMs >= AUTO_LEAVE_MS
+
+/** Что показать на странице 2 «Медиа»: текст песни, анализатор (BPM) или надпись «текста нет». */
+enum class Page2Content { Lyrics, Analyzer, NoLyrics }
+
+/**
+ * Содержимое страницы 2 по выбору пользователя (настройка media.page2) и наличию строк текста.
+ * "analyzer" — анализатор всегда, даже если текст пришёл. Всё остальное (в т. ч. неизвестное значение) —
+ * как "lyrics": есть строки — текст, нет — надпись (анализатор при этом не работает).
+ */
+fun page2Content(choice: String, hasLines: Boolean): Page2Content = when {
+    choice == "analyzer" -> Page2Content.Analyzer
+    hasLines -> Page2Content.Lyrics
+    else -> Page2Content.NoLyrics
+}
+
+/** Сколько интерфейс страницы 2 (⏯, полоса времени, точки, пилюля) виден после касания. */
+const val CONTROLS_SHOW_MS = 4000L
+
+/**
+ * Выполнять ли действие касания (например, перемотку по строке текста). visible — был ли интерфейс показан
+ * ДО этого касания. Спрятан — касание только показывает интерфейс, чтобы случайно не перемотать трек.
+ */
+fun controlsTap(visible: Boolean): Boolean = visible
+
+/** Сколько с начала трека ещё пишем «Ищу текст…» (ПК ищет текст в интернете). */
+const val LYRICS_WAIT_MS = 8000L
+
+/**
+ * Надпись на странице 2, когда выбран «Текст», а строк нет.
+ * lyricsLookup — настройка поиска на ПК (null — ПК старый и про текст не знает).
+ * msSinceTrackStart — сколько прошло с тех пор, как телефон увидел этот трек.
+ */
+fun noLyricsText(lyricsLookup: Boolean?, msSinceTrackStart: Long): String = when (lyricsLookup) {
+    null -> "Обновите SideDeck на компьютере"
+    false -> "Поиск текста выключен на компьютере"
+    true -> if (msSinceTrackStart < LYRICS_WAIT_MS) "Ищу текст…" else "Текста для этой песни нет"
+}

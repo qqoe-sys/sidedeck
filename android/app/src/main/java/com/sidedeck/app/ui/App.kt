@@ -262,8 +262,9 @@ private fun ClockMediaMode(media: Boolean, vm: MainViewModel, state: UiState, co
     val pulse by vm.mediaBassPulse.collectAsStateWithLifecycle()
     val silk by vm.mediaSilk.collectAsStateWithLifecycle()
     val vinyl by vm.mediaVinyl.collectAsStateWithLifecycle()
+    val page2 by vm.mediaPage2.collectAsStateWithLifecycle()
 
-    // Страница листалки «Медиа» (0 — плеер, 1 — анализатор). Вне «Медиа» всегда 0.
+    // Страница листалки «Медиа» (0 — плеер, 1 — текст песни / анализатор). Вне «Медиа» всегда 0.
     var page by remember { mutableIntStateOf(0) }
     LaunchedEffect(media) { if (!media) page = 0 }
 
@@ -272,6 +273,7 @@ private fun ClockMediaMode(media: Boolean, vm: MainViewModel, state: UiState, co
         if (media) {
             SettingSwitch("Живой фон", silk, vm::setMediaSilk)
             SettingSwitch("Винил", vinyl, vm::setMediaVinyl)
+            SettingSwitch("Вторая страница: BPM вместо текста", page2 == "analyzer") { vm.setMediaPage2(if (it) "analyzer" else "lyrics") }
             SettingSwitch("Свечение под басы", glow, vm::setMediaBassGlow)
             SettingSwitch("Пульсация рамки", pulse, vm::setMediaBassPulse)
         } else {
@@ -289,7 +291,7 @@ private fun ClockMediaMode(media: Boolean, vm: MainViewModel, state: UiState, co
                 visible = media,
                 enter = fadeIn(tween(320, delayMillis = 140)) + scaleIn(tween(420, delayMillis = 100), initialScale = 0.98f),
                 exit = fadeOut(tween(180)),
-            ) { MediaMode(state, vm.conn, cover, glow, pulse, vinyl) { page = it } }
+            ) { MediaMode(state, vm.conn, cover, glow, pulse, vinyl, page2, vm::setMediaPage2) { page = it } }
         }
     }
 }

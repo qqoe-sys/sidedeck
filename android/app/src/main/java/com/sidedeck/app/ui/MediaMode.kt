@@ -1,6 +1,8 @@
 package com.sidedeck.app.ui
 
+import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -18,6 +20,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
@@ -51,6 +54,7 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -63,48 +67,99 @@ import com.sidedeck.app.MediaInfo
 import com.sidedeck.app.UiState
 import com.sidedeck.app.positionNow
 import com.sidedeck.app.lyricsFor
+import com.sidedeck.app.CONTROLS_SHOW_MS
+import com.sidedeck.app.Page2Content
+import com.sidedeck.app.page2Content
 import com.sidedeck.app.trackInfoFor
 import androidx.compose.animation.Crossfade
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
 /**
- * Медиа: листалка из двух страниц — «Плеер» (PlayerPage) и «Текст песни» (LyricsPage; без текста — анализатор
- * звука AnalyzerPage), под карточкой точки страниц. Здесь же то, что относится ко всему экрану «Медиа» (спектр с ПК).
+ * Медиа: листалка из двух страниц — «Плеер» (PlayerPage) и страница 2. Что на ней — выбирает пользователь
+ * (page2 = настройка media.page2): "lyrics" — текст песни (LyricsPage; текста нет — надпись NoLyricsPage),
+ * "analyzer" — анализатор звука с BPM (AnalyzerPage). Под карточкой точки страниц.
+ * Интерфейс страницы 2 (⏯, полоса времени, точки, пилюля «Текст | BPM») спрятан и появляется по касанию
+ * на CONTROLS_SHOW_MS; каждое касание продлевает. На «Плеере» точки видны всегда.
  * cover — уже раскодированная обложка (её же рисует фон, см. App.kt и CoverAccent.kt).
  * vinyl — показывать виниловую пластинку за обложкой (переключатель «Винил» в шестерёнке).
  */
 @Composable
 fun MediaMode(
     state: UiState, conn: Connection, cover: Cover?, bassGlow: Boolean, bassPulse: Boolean, vinyl: Boolean,
+    page2: String, onPage2: (String) -> Unit,
     onPage: (Int) -> Unit,
 ) {
     MediaOnEffect(state.link, conn) // спектр с ПК идёт, только пока этот экран открыт (на любой его странице)
-    // Листалка из двух страниц: 0 — «Плеер», 1 — текст песни или анализатор. Состояние не сохраняется:
+    // Листалка из двух страниц: 0 — «Плеер», 1 — текст песни / анализатор. Состояние не сохраняется:
     // при каждом открытии «Медиа» начинаем с плеера.
     val pager = rememberPagerState { 2 }
     val onPageNow by rememberUpdatedState(onPage)
     LaunchedEffect(pager) { snapshotFlow { pager.currentPage }.collect { onPageNow(it) } }
     val accent by animateColorAsState(cover?.accent ?: DefaultAccent, tween(600), label = "pageAccent")
+
+    // Интерфейс страницы 2: показан ли сейчас. shows растёт с каждым касанием — таймер перезапускается.
+    var controls by remember { mutableStateOf(false) }
+    var shows by remember { mutableIntStateOf(0) }
+    val showControls: () -> Unit = { controls = true; shows++ }
+    // Один отложенный «спрятать» на касание (не тикающий таймер) — телефон не греется.
+    LaunchedEffect(shows) { if (controls) { delay(CONTROLS_SHOW_MS); controls = false } }
+    // Ушли со страницы 2 — интерфейс прячем, чтобы при возврате он был спрятан.
+    val onPage2Now = pager.currentPage == 1
+    LaunchedEffect(onPage2Now) { if (!onPage2Now) controls = false }
+
+    // Когда телефон впервые увидел этот трек — для «Ищу текст…» (первые 8 с). Протокол не меняется.
+    val trackKey = state.media.artKey.ifBlank { "${state.media.title}\n${state.media.artist}" }
+    val trackSeenAt = remember(trackKey) { SystemClock.elapsedRealtime() }
+
     Box(Modifier.fillMaxSize()) {
         HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
             if (page == 0) PlayerPage(state, conn, cover, bassGlow, bassPulse, vinyl)
-            else {
-                // Стр. 2: текст песни, если ПК нашёл его для ЭТОГО трека; иначе (ищется, нет, поиск выключен,
-                // старый ПК) — анализатор. Текст пришёл — плавный переход.
+            else Box(
+                // Касание любого места страницы 2 (мимо кнопок и строк) показывает интерфейс. Кнопки и строки
+                // ловят касание сами (clickable), сюда оно тогда не доходит. Листанию не мешает.
+                Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { showControls() } },
+            ) {
                 val lines = lyricsFor(state.media, state.lyrics)
-                Crossfade(lines, animationSpec = tween(400), label = "page2") { ls ->
-                    if (ls != null) LyricsPage(state.media, ls, conn, cover, accent, active = pager.currentPage == 1)
-                    else AnalyzerPage(state, conn, accent, active = pager.currentPage == 1)
+                val content = page2Content(page2, lines != null)
+                // Смена содержимого — плавный переход. Работает (позиция, анализатор) только целевая страница:
+                // уходящая при затухании уже не активна — лишнего «analyzer on» не будет.
+                Crossfade(content, animationSpec = tween(400), label = "page2") { c ->
+                    val active = onPage2Now && c == content
+                    when (c) {
+                        Page2Content.Lyrics -> {
+                            // При затухании строки могут уже пропасть (новый трек) — держим последние.
+                            val keep = remember { mutableStateOf(lines) }
+                            if (lines != null) keep.value = lines
+                            keep.value?.let {
+                                LyricsPage(state.media, it, conn, cover, accent, active, controls, showControls)
+                            }
+                        }
+                        Page2Content.Analyzer -> AnalyzerPage(state, conn, accent, active)
+                        Page2Content.NoLyrics -> NoLyricsPage(
+                            state.media, state.lyricsLookup, trackSeenAt, conn, cover, accent, controls, showControls,
+                        ) { onPage2("analyzer") }
+                    }
                 }
             }
+        }
+        // Пилюля «Текст | BPM»: сверху по центру, только на странице 2 вместе с остальным интерфейсом.
+        // Наверху здесь свободно: пристыкованные часы на странице 2 спрятаны, кнопки «назад»/шестерёнка — по углам.
+        AnimatedVisibility(
+            visible = onPage2Now && controls,
+            enter = fadeIn(tween(200)), exit = fadeOut(tween(200)),
+            modifier = Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.displayCutout).padding(top = 8.dp),
+        ) {
+            Page2Pill(page2, accent) { onPage2(it); showControls() }
         }
         // Точки страниц: снизу по центру, ровно посередине промежутка под карточкой (меньший из её нижних
         // отступов), поэтому ползунок громкости они не закрывают. Отступ считается из тех же констант, что
         // у карточки: поменяешь отступ карточки — точки сдвинутся сами и не наедут на неё.
+        // На «Плеере» видны всегда, на странице 2 — только вместе с интерфейсом (затухание слоем, без перекомпоновки).
+        val dotsAlpha by animateFloatAsState(if (!onPage2Now || controls) 1f else 0f, tween(200), label = "dots")
         val dotsGap = minOf(CardInsets.Landscape.bottom, CardInsets.Portrait.bottom)
         Row(
-            Modifier.align(Alignment.BottomCenter).padding(bottom = (dotsGap - DOT_ACTIVE) / 2),
+            Modifier.align(Alignment.BottomCenter).padding(bottom = (dotsGap - DOT_ACTIVE) / 2).graphicsLayer { alpha = dotsAlpha },
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -113,6 +168,28 @@ fun MediaMode(
                 Box(Modifier.size(if (active) DOT_ACTIVE else 6.dp).background(if (active) accent else Glass.TextFaint, CircleShape))
             }
         }
+    }
+}
+
+/** Стеклянная «пилюля» «Текст | BPM»: выбранный вариант подсвечен акцентом. */
+@Composable
+private fun Page2Pill(choice: String, accent: Color, onChoose: (String) -> Unit) {
+    val bpm = choice == "analyzer"
+    Row(Modifier.height(34.dp).glass(CircleShape).padding(3.dp), verticalAlignment = Alignment.CenterVertically) {
+        PillOption("Текст", !bpm, accent) { onChoose("lyrics") }
+        PillOption("BPM", bpm, accent) { onChoose("analyzer") }
+    }
+}
+
+@Composable
+private fun PillOption(text: String, selected: Boolean, accent: Color, onClick: () -> Unit) {
+    Box(
+        Modifier.fillMaxHeight().clip(CircleShape)
+            .background(if (selected) accent.copy(alpha = 0.35f) else Color.Transparent)
+            .clickable(onClick = onClick).padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, color = if (selected) Glass.Text else Glass.TextDim, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 

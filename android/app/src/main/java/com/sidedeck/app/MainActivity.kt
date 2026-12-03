@@ -25,6 +25,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -67,6 +68,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Медиа: «Винил» — пластинка за обложкой, вращается, пока играет музыка. */
     val mediaVinyl = flag("media.vinyl")
     fun setMediaVinyl(v: Boolean) = save(mediaVinyl, "media.vinyl", v)
+    /** Медиа: что на странице 2 — "lyrics" (текст песни, по умолчанию) или "analyzer" (BPM и анализатор звука). */
+    private val _mediaPage2 = MutableStateFlow(prefs.getString("media.page2", "lyrics") ?: "lyrics")
+    val mediaPage2: StateFlow<String> = _mediaPage2
+    fun setMediaPage2(v: String) { _mediaPage2.value = v; prefs.edit().putString("media.page2", v).apply() }
     val mediaBassGlow = flag("media.bassGlow")
     fun setMediaBassGlow(v: Boolean) = save(mediaBassGlow, "media.bassGlow", v)
     /** Медиа: «Пульсация рамки» — рамка обложки чуть «дышит» под басы. */
