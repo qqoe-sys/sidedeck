@@ -60,7 +60,7 @@ fun fmt(v: Float?, unit: String, digits: Int = 0) =
 // Наименьшая высота карточек «Процессор»/«Видеокарта», при которой у видеокарты влезают все 4 строки
 private val CARDS_MIN_LANDSCAPE = 126.dp
 private val CARDS_MIN_PORTRAIT = 126.dp * 2 + 12.dp // в вертикали карточки друг под другом
-private val RAM_BAR_HEIGHT = 44.dp // полоса ОЗУ (оценка для расчёта места)
+private val RAM_BAR_HEIGHT = 40.dp // полоса ОЗУ: отступы 10+10 + строка 20 (высота строки задана в RamBar явно)
 // Сколько максимум отдать блоку FPS, если места с запасом (остальное — карточкам датчиков)
 private val FPS_PANEL_MAX_LANDSCAPE = 180.dp
 private val FPS_PANEL_MAX_PORTRAIT = 320.dp
@@ -105,12 +105,14 @@ fun SensorsMode(state: UiState, conn: Connection) {
         val landscape = maxWidth > maxHeight
         // Делим высоту: при крупном системном шрифте всё выше — учитываем его.
         val fs = LocalDensity.current.fontScale.coerceAtLeast(1f)
-        val gap = 12.dp
+        // В горизонтали зазоры чуть меньше (10 вместо 12): вместе с низким блоком FPS это даёт M21 место без прокрутки.
+        // M21 горизонталь, шрифт 1.0: высота 360 − 70 − 16 = 274; нужно FPS 84 + 10 + карточки 126 + 10 + ОЗУ 40 = 270.
+        val gap = if (landscape) 10.dp else 12.dp
         val fpsMin = (if (landscape) FPS_PANEL_MIN_LANDSCAPE else FPS_PANEL_MIN_PORTRAIT) * fs
         val fpsMax = (if (landscape) FPS_PANEL_MAX_LANDSCAPE else FPS_PANEL_MAX_PORTRAIT) * fs
         val cardsMin = (if (landscape) CARDS_MIN_LANDSCAPE else CARDS_MIN_PORTRAIT) * fs
         val spare = maxHeight - fpsMin - cardsMin - RAM_BAR_HEIGHT * fs - gap * 2
-        // Не влезает (горизонталь M21, крупный шрифт) — страница прокручивается, блоки в наименьшей высоте.
+        // Не влезает (крупный системный шрифт, очень низкий экран) — страница прокручивается, блоки в наименьшей высоте.
         val scroll = showFps && spare < 0.dp
         // Запас высоты делим пополам между FPS и карточками (FPS — не выше fpsMax)
         val fpsHeight = if (spare > 0.dp) minOf(fpsMin + spare * 0.5f, maxOf(fpsMin, fpsMax)) else fpsMin
@@ -156,7 +158,7 @@ private fun RamBar(used: Float?, total: Float?) {
     val frac by animateFloatAsState(if (used != null && total != null && used.isFinite() && total.isFinite() && total > 0) (used / total).coerceIn(0f, 1f) else 0f, label = "ram")
     Row(Modifier.fillMaxWidth().glass(CircleShape).padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         AppIcon("ram", Icons.Rounded.Storage, 20.dp, Glass.TextDim)
-        Text("ОЗУ", color = Glass.TextDim, fontSize = 14.sp, modifier = Modifier.padding(start = 8.dp, end = 12.dp))
+        Text("ОЗУ", color = Glass.TextDim, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(start = 8.dp, end = 12.dp))
         Canvas(Modifier.weight(1f).height(8.dp)) {
             drawRoundRect(Color.White.copy(0.12f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2))
             drawRoundRect(
@@ -166,7 +168,7 @@ private fun RamBar(used: Float?, total: Float?) {
         }
         Text(
             if (used != null && total != null) "%.1f / %.0f ГБ".format(used, total) else "—",
-            color = Glass.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 12.dp),
+            color = Glass.Text, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 12.dp),
         )
     }
 }

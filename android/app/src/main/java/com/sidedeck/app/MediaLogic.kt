@@ -88,9 +88,17 @@ fun controlsTap(visible: Boolean): Boolean = visible
 const val LYRICS_WAIT_MS = 8000L
 
 /**
+ * Сколько ПК уже мог искать текст этого трека. msSinceSeen — сколько прошло с тех пор, как телефон увидел трек
+ * (при открытии «Медиа» посреди песни это ~0), positionMs — где сейчас трек (null — плеер позицию не даёт).
+ * Берём большее: если песня играет уже минуту, ПК давно закончил поиск (при неудаче он ничего не шлёт),
+ * и «Ищу текст…» на 8 с было бы враньём — сразу пишем «Текста для этой песни нет».
+ */
+fun lyricsWaitedMs(msSinceSeen: Long, positionMs: Long?): Long = maxOf(msSinceSeen, positionMs ?: 0L)
+
+/**
  * Надпись на странице 2, когда выбран «Текст», а строк нет.
  * lyricsLookup — настройка поиска на ПК (null — ПК старый и про текст не знает).
- * msSinceTrackStart — сколько прошло с тех пор, как телефон увидел этот трек.
+ * msSinceTrackStart — сколько уже ждём текст для этого трека (см. lyricsWaitedMs).
  */
 fun noLyricsText(lyricsLookup: Boolean?, msSinceTrackStart: Long): String = when (lyricsLookup) {
     null -> "Обновите SideDeck на компьютере"

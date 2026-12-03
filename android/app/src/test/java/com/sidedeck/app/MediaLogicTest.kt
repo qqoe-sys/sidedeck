@@ -43,4 +43,15 @@ class MediaLogicTest {
         assertEquals("Поиск текста выключен на компьютере", noLyricsText(false, 0))
         assertEquals("Обновите SideDeck на компьютере", noLyricsText(null, 0))
     }
+
+    @Test fun lyricsWaitedMs_usesTrackPosition() {
+        // только что открыли «Медиа», а трек играет уже минуту — ждать нечего, сразу «нет текста»
+        assertEquals(60_000L, lyricsWaitedMs(0, 60_000))
+        assertEquals("Текста для этой песни нет", noLyricsText(true, lyricsWaitedMs(0, 60_000)))
+        // новый трек: позиция ~0 — считаем по времени с момента, как телефон его увидел
+        assertEquals(3_000L, lyricsWaitedMs(3_000, 500))
+        assertEquals("Ищу текст…", noLyricsText(true, lyricsWaitedMs(3_000, 500)))
+        // у плеера нет позиции — только время с момента появления трека
+        assertEquals(9_000L, lyricsWaitedMs(9_000, null))
+    }
 }

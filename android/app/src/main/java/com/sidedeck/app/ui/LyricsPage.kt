@@ -46,6 +46,7 @@ import com.sidedeck.app.LyricLine
 import com.sidedeck.app.MediaInfo
 import com.sidedeck.app.controlsTap
 import com.sidedeck.app.currentLineIndex
+import com.sidedeck.app.lyricsWaitedMs
 import com.sidedeck.app.noLyricsText
 import com.sidedeck.app.positionNow
 import kotlinx.coroutines.Job
@@ -223,12 +224,14 @@ fun NoLyricsPage(
     controls: Boolean, onShow: () -> Unit, onToAnalyzer: () -> Unit,
 ) {
     // «Ищу текст…» должно смениться на «нет текста» ровно через 8 с: одна отложенная перекомпоновка, без тиканья.
+    // 8 с считаем от начала трека, а не от открытия экрана: трек, играющий уже давно, сразу «без текста».
     var now by remember(trackSeenAt) { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    val waited = lyricsWaitedMs(now - trackSeenAt, m.positionNow(conn.pcClockOffsetMs, System.currentTimeMillis()))
     LaunchedEffect(trackSeenAt, lyricsLookup) {
-        val left = LYRICS_WAIT_MS - (SystemClock.elapsedRealtime() - trackSeenAt)
+        val left = LYRICS_WAIT_MS - waited
         if (left > 0) { delay(left); now = SystemClock.elapsedRealtime() }
     }
-    val text = noLyricsText(lyricsLookup, now - trackSeenAt)
+    val text = noLyricsText(lyricsLookup, waited)
     BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout)) {
         val insets = if (maxWidth > maxHeight) CardInsets.Landscape else CardInsets.Portrait
         Column(Modifier.fillMaxSize().cardPadding(insets)) {

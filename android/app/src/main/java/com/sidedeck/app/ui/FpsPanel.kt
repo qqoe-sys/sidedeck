@@ -1,6 +1,7 @@
 package com.sidedeck.app.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -43,8 +44,12 @@ private fun fpsColor(v: Float?) = when {
     else -> Color(0xFFFF9B89)
 }
 
-/** Наименьшая высота блока FPS (без учёта крупного системного шрифта): горизонталь — цифры и график в ряд. */
-val FPS_PANEL_MIN_LANDSCAPE = 104.dp
+/**
+ * Наименьшая высота блока FPS (без учёта крупного системного шрифта): горизонталь — цифры и график в ряд.
+ * 84 = отступы 6+6 + строка названия 18 + цифры 50 (36+14) = 80, плюс 4 запаса. Было 104 — на M21 в горизонтали
+ * «Датчики» с FPS не помещались (см. SensorsMode).
+ */
+val FPS_PANEL_MIN_LANDSCAPE = 84.dp
 /** В вертикали цифры сверху, график под ними. */
 val FPS_PANEL_MIN_PORTRAIT = 240.dp
 
@@ -76,20 +81,24 @@ fun FpsPanel(g: GameInfo, conn: Connection, landscape: Boolean, modifier: Modifi
     val spikeMs = maxOf(12f, 2f * (g.frameTime?.takeIf { it.isFinite() && it > 0f } ?: 16.7f))
     if (landscape) {
         Row(modifier, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            FpsNumbers(g, { showInfo = true }, Modifier.weight(1.25f).fillMaxHeight())
+            FpsNumbers(g, { showInfo = true }, compact = true, Modifier.weight(1.25f).fillMaxHeight())
             FrameGraph(conn.frames, conn.frameTick, spikeMs, Modifier.weight(1f).fillMaxHeight())
         }
     } else {
         Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            FpsNumbers(g, { showInfo = true }, Modifier.fillMaxWidth())
+            FpsNumbers(g, { showInfo = true }, compact = false, Modifier.fillMaxWidth())
             FrameGraph(conn.frames, conn.frameTick, spikeMs, Modifier.weight(1f).fillMaxWidth())
         }
     }
 }
 
-/** Цифры: строка с названием игры и кнопкой (i), под ней FPS, 1% low, 0.1% low и время кадра в один ряд. */
+/**
+ * Цифры: строка с названием игры и кнопкой (i), под ней FPS, 1% low, 0.1% low и время кадра в один ряд.
+ * compact (горизонталь) — строка названия низкая (18 dp вместо 32) и отступы меньше: экономим высоту,
+ * чтобы на M21 в горизонтали под блоком FPS поместились карточки и полоса ОЗУ без прокрутки.
+ */
 @Composable
-private fun FpsNumbers(g: GameInfo, onInfo: () -> Unit, modifier: Modifier) {
+private fun FpsNumbers(g: GameInfo, onInfo: () -> Unit, compact: Boolean, modifier: Modifier) {
     val fpsTint by animateColorAsState(fpsColor(g.fps), tween(350), label = "fpsColor")
     // Откуда цифры — дописываем к названию игры, чтобы не занимать отдельную строку
     val source = when (g.source) {
@@ -97,19 +106,30 @@ private fun FpsNumbers(g: GameInfo, onInfo: () -> Unit, modifier: Modifier) {
         "rtss" -> " · RivaTuner, без 1% low"
         else -> ""
     }
-    BoxWithConstraints(modifier.glass(fill = Color(0xFF161F29)).padding(horizontal = 12.dp, vertical = 8.dp)) {
+    BoxWithConstraints(modifier.glass(fill = Color(0xFF161F29)).padding(horizontal = 12.dp, vertical = if (compact) 6.dp else 8.dp)) {
         val narrow = maxWidth < 330.dp // узкая вертикаль: цифры чуть мельче, чтобы «16.7 мс» не обрезалось
         val value: TextUnit = if (narrow) 18.sp else 20.sp
         // По центру по высоте: в горизонтали блок выше своих цифр (вровень с графиком)
         Column(Modifier.fillMaxWidth().align(Alignment.CenterStart)) {
-            Row(Modifier.heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.heightIn(min = if (compact) 18.dp else 32.dp), verticalAlignment = Alignment.CenterVertically) {
                 AppIcon("mode_game", Icons.Rounded.SportsEsports, 16.dp, fpsTint)
                 Text(
-                    (g.game ?: "Игра") + source, color = Glass.TextDim, fontSize = 12.sp, maxLines = 1,
+                    (g.game ?: "Игра") + source, color = Glass.TextDim, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 6.dp),
                 )
-                if (g.source == "etw") IconButton(onClick = onInfo, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Rounded.Info, contentDescription = "Что означает 1% low", tint = Glass.TextDim, modifier = Modifier.size(16.dp))
+                if (g.source == "etw") {
+                    if (compact) {
+                        // Низкая кнопка: IconButton сам растягивается до 48 dp и съел бы сэкономленную высоту.
+                        // Ширина 40 dp — чтобы всё же было удобно попасть пальцем.
+                        Box(
+                            Modifier.size(width = 40.dp, height = 18.dp).clickable(onClick = onInfo),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Rounded.Info, contentDescription = "Что означает 1% low", tint = Glass.TextDim, modifier = Modifier.size(16.dp))
+                        }
+                    } else IconButton(onClick = onInfo, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Rounded.Info, contentDescription = "Что означает 1% low", tint = Glass.TextDim, modifier = Modifier.size(16.dp))
+                    }
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom) {
@@ -124,7 +144,7 @@ private fun FpsNumbers(g: GameInfo, onInfo: () -> Unit, modifier: Modifier) {
                 }
                 Metric("1% low", g.low1?.let { "%.0f".format(it) }, fpsColor(g.low1), value, Modifier.weight(1f))
                 Metric("0.1% low", g.low01?.let { "%.0f".format(it) }, fpsColor(g.low01), value, Modifier.weight(1f))
-                Metric("Кадр", g.frameTime?.let { "%.1f мс".format(it) }, Glass.Text, value, Modifier.weight(1.15f))
+                Metric("Кадр", g.frameTime?.let { frameTimeText(it) }, Glass.Text, value, Modifier.weight(1.15f))
             }
         }
     }
@@ -137,9 +157,13 @@ private fun Metric(label: String, value: String?, color: Color, size: TextUnit, 
         Text(
             value ?: "—", color = if (value == null) Glass.TextDim else color, fontSize = size,
             lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false,
+            overflow = TextOverflow.Ellipsis, // в узкой колонке лучше «…», чем молча обрезанная цифра
         )
     }
 }
+
+/** Время кадра для подписи: от 100 мс без десятых («120 мс», а не «120.5 мс») — так влезает в узкую колонку. */
+private fun frameTimeText(ms: Float): String = if (ms >= 100f) "%.0f мс".format(ms) else "%.1f мс".format(ms)
 
 // Шаг сетки графика: 1 точка = 1/60 с
 private const val BIN_NANOS = 16_666_667f
