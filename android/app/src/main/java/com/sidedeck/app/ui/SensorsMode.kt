@@ -1,10 +1,22 @@
 package com.sidedeck.app.ui
 
+import android.os.SystemClock
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalDensity
+import com.sidedeck.app.Connection
+import com.sidedeck.app.UiState
+import com.sidedeck.app.fpsVisible
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeveloperBoard
@@ -45,13 +57,63 @@ fun tempColor(t: Float?) = when {
 fun fmt(v: Float?, unit: String, digits: Int = 0) =
     if (v == null || !v.isFinite()) "—" else "%.${digits}f".format(v) + unit
 
+// Наименьшая высота карточек «Процессор»/«Видеокарта», при которой у видеокарты влезают все 4 строки
+private val CARDS_MIN_LANDSCAPE = 126.dp
+private val CARDS_MIN_PORTRAIT = 126.dp * 2 + 12.dp // в вертикали карточки друг под другом
+private val RAM_BAR_HEIGHT = 44.dp // полоса ОЗУ (оценка для расчёта места)
+// Сколько максимум отдать блоку FPS, если места с запасом (остальное — карточкам датчиков)
+private val FPS_PANEL_MAX_LANDSCAPE = 180.dp
+private val FPS_PANEL_MAX_PORTRAIT = 320.dp
+
+/**
+ * «Датчики»: карточки процессора и видеокарты, полоса ОЗУ, а сверху — блок FPS, когда на ПК идёт игра
+ * (или любая программа выводит кадры). Блок появляется и прячется сам, плавно.
+ */
 @Composable
-fun SensorsMode(s: Sensors) {
+fun SensorsMode(state: UiState, conn: Connection) {
+    // Просим ПК считать FPS, пока экран открыт и виден (и заново — после переподключения).
+    // Уход с экрана, обрыв связи или сворачивание → gameOn(false): ПК не считает FPS впустую.
+    val on = rememberStreamOn(state.link)
+    DisposableEffect(on) {
+        if (on) conn.gameOn(true)
+        onDispose { conn.gameOn(false) }
+    }
+    val g = state.game
+    val hasFps = g.fps != null
+    // Когда FPS был в последний раз. Обычный массив, а не состояние: его смена не должна перерисовывать экран.
+    val lastFpsAt = remember { longArrayOf(0L) }
+    SideEffect { if (hasFps) lastFpsAt[0] = SystemClock.elapsedRealtime() }
+    // «Держим» блок ещё FPS_HIDE_MS после пропажи FPS, чтобы Alt+Tab не мигал им.
+    // Таймер (раз в 500 мс) работает только эти несколько секунд, пока блок ещё виден.
+    var holding by remember { mutableStateOf(false) }
+    LaunchedEffect(hasFps) {
+        if (hasFps) {
+            holding = true
+            return@LaunchedEffect
+        }
+        while (fpsVisible(false, lastFpsAt[0], SystemClock.elapsedRealtime())) delay(500)
+        holding = false
+    }
+    val showFps = hasFps || holding
+
+    val s = state.sensors
     val history = rememberLoadHistory(s)
     val cpuTrace = remember(history) { history.map { it.cpu } }
     val gpuTrace = remember(history) { history.map { it.gpu } }
+    val scrollState = rememberScrollState()
     BoxWithConstraints(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 70.dp, bottom = 16.dp)) {
         val landscape = maxWidth > maxHeight
+        // Делим высоту: при крупном системном шрифте всё выше — учитываем его.
+        val fs = LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val gap = 12.dp
+        val fpsMin = (if (landscape) FPS_PANEL_MIN_LANDSCAPE else FPS_PANEL_MIN_PORTRAIT) * fs
+        val fpsMax = (if (landscape) FPS_PANEL_MAX_LANDSCAPE else FPS_PANEL_MAX_PORTRAIT) * fs
+        val cardsMin = (if (landscape) CARDS_MIN_LANDSCAPE else CARDS_MIN_PORTRAIT) * fs
+        val spare = maxHeight - fpsMin - cardsMin - RAM_BAR_HEIGHT * fs - gap * 2
+        // Не влезает (горизонталь M21, крупный шрифт) — страница прокручивается, блоки в наименьшей высоте.
+        val scroll = showFps && spare < 0.dp
+        // Запас высоты делим пополам между FPS и карточками (FPS — не выше fpsMax)
+        val fpsHeight = if (spare > 0.dp) minOf(fpsMin + spare * 0.5f, maxOf(fpsMin, fpsMax)) else fpsMin
         val cpu: @Composable (Modifier) -> Unit = { m ->
             HwCard(m, "Процессор", "cpu", Icons.Rounded.Memory, s.cpuName, s.cpuTemp, s.cpuLoad, listOf(
                 "Частота" to fmt(s.cpuClock, " МГц"), "Мощность" to fmt(s.cpuPower, " Вт"),
@@ -64,10 +126,23 @@ fun SensorsMode(s: Sensors) {
                 "Видеопамять" to if (s.vramUsed != null && s.vramTotal != null) "%.1f / %.0f ГБ".format(s.vramUsed / 1024, s.vramTotal / 1024) else fmt(s.vramUsed?.div(1024), " ГБ", 1),
             ), gpuTrace, Color(0xFF8CB8F8))
         }
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (landscape) Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Одно и то же дерево при прокрутке и без неё (меняются только модификаторы) — анимация блока FPS не обрывается.
+        Column(
+            Modifier.fillMaxSize().then(if (scroll) Modifier.verticalScroll(scrollState) else Modifier),
+            verticalArrangement = Arrangement.spacedBy(gap),
+        ) {
+            AnimatedVisibility(
+                visible = showFps,
+                enter = fadeIn(tween(300)) + expandVertically(tween(300)),
+                exit = fadeOut(tween(300)) + shrinkVertically(tween(300)),
+            ) {
+                FpsPanel(g, conn, landscape, Modifier.fillMaxWidth().height(fpsHeight))
+            }
+            // В прокрутке weight нельзя — там карточкам задаём наименьшую высоту
+            val cardsMod = if (scroll) Modifier.fillMaxWidth().height(cardsMin) else Modifier.fillMaxWidth().weight(1f)
+            if (landscape) Row(cardsMod, horizontalArrangement = Arrangement.spacedBy(gap)) {
                 cpu(Modifier.weight(1f).fillMaxHeight()); gpu(Modifier.weight(1f).fillMaxHeight())
-            } else Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            } else Column(cardsMod, verticalArrangement = Arrangement.spacedBy(gap)) {
                 cpu(Modifier.weight(1f).fillMaxWidth()); gpu(Modifier.weight(1f).fillMaxWidth())
             }
             RamBar(s.ramUsed, s.ramTotal)

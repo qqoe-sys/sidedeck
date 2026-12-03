@@ -69,6 +69,7 @@ import com.sidedeck.app.UiState
 enum class Mode(val title: String, val icon: String, val vector: ImageVector, val tint: Color) {
     Clock("Часы", "mode_clock", Icons.Rounded.Schedule, Color(0xFF818CF8)),
     Media("Медиа", "mode_media", Icons.Rounded.MusicNote, Color(0xFFA78BFA)),
+    // Бывший режим «Игры · FPS»: теперь FPS — часть «Датчиков». Оставлен, чтобы сохранённый Game открывал «Датчики».
     Game("Игры · FPS", "mode_game", Icons.Rounded.SportsEsports, Color(0xFF4ADE80)),
     Sensors("Датчики", "mode_sensors", Icons.Rounded.Thermostat, Color(0xFFFB923C)),
     Tiles("Кнопки", "mode_tiles", Icons.Rounded.GridView, Color(0xFF38BDF8)),
@@ -84,6 +85,8 @@ fun SideDeckApp(vm: MainViewModel, state: UiState) {
         typography = AppTypography,
     ) {
         var mode by rememberSaveable { mutableStateOf<Mode?>(Mode.Clock) } // null = главный экран
+        // Сохранённый старый режим «Игры · FPS» (после обновления) открывает объединённые «Датчики»
+        LaunchedEffect(mode) { if (mode == Mode.Game) mode = Mode.Sensors }
         val autoMedia by vm.autoMedia.collectAsStateWithLifecycle()
         var sawSession by rememberSaveable { mutableStateOf(false) }
         var wasConnected by rememberSaveable { mutableStateOf(false) }
@@ -143,7 +146,8 @@ fun SideDeckApp(vm: MainViewModel, state: UiState) {
                                     targetContentZIndex = if (targetState == null) -1f else 0f
                                 }
                             },
-                            contentKey = { if (it == Mode.Media) Mode.Clock else it },
+                            // Game и Sensors — один экран: без второй копии «Датчиков» (иначе её уход прислал бы gameOn(false))
+                            contentKey = { when (it) { Mode.Media -> Mode.Clock; Mode.Game -> Mode.Sensors; else -> it } },
                         ) { current ->
                             if (current == null) {
                                 HomeScreen(
@@ -169,8 +173,7 @@ fun SideDeckApp(vm: MainViewModel, state: UiState) {
                                         Mode.Clock, Mode.Media -> ClockMediaMode(
                                             media = current == Mode.Media, vm = vm, state = state, cover = cover, onBack = ::returnHome,
                                         )
-                                        Mode.Game -> ModeFrame(::returnHome) { GameMode(state, vm.conn) }
-                                        Mode.Sensors -> ModeFrame(::returnHome) { SensorsMode(state.sensors) }
+                                        Mode.Game, Mode.Sensors -> ModeFrame(::returnHome) { SensorsMode(state, vm.conn) }
                                         Mode.Tiles -> ModeFrame(::returnHome) { TilesMode(state, vm.conn) }
                                         Mode.Touchpad -> ModeFrame(::returnHome) { TouchpadMode(vm) }
                                         Mode.Screen -> ModeFrame(::returnHome) { ScreenMode(vm.conn, ::returnHome) }
@@ -373,7 +376,7 @@ internal fun FadingButton(shown: Boolean, modifier: Modifier, button: @Composabl
 }
 
 /** Главный экран: стеклянные плитки режимов. Колонок 3 горизонтально, 2 вертикально. */
-private val homeModes = listOf(Mode.Media, Mode.Sensors, Mode.Clock, Mode.Tiles, Mode.Game, Mode.Touchpad, Mode.Screen, Mode.Settings)
+private val homeModes = listOf(Mode.Media, Mode.Sensors, Mode.Clock, Mode.Tiles, Mode.Touchpad, Mode.Screen, Mode.Settings)
 
 @Composable
 private fun HomeScreen(
